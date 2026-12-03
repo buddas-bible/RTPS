@@ -7,7 +7,7 @@
 		{
 			"Name": "RTPS",
 			"Type": "Runtime",
-			"LoadingPhase": "Default",
+			"LoadingPhase": "PostDefault",
 			"AdditionalDependencies": [
 				"Engine",
 				"UMG"

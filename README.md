@@ -55,6 +55,16 @@ $project = (Resolve-Path .\RTPS.uproject).Path
 
 UE 5.8.4의 Win64 Development 빌드에서 이전 출력을 지우고 735개 패키지를 전체 쿠킹했습니다. 쿠커는 오류 0건과 경고 27건을 보고했고, 같은 BuildCookRun 실행에서 패키징과 아카이브가 종료 코드 0으로 완료됐습니다. 새 실행 파일 두 개로 경기와 로비 복귀를 각각 두 번 확인했습니다.
 
+## 잔디 바람과 절단 검증
+
+```powershell
+pwsh -NoProfile -File ./Tools/Test-RTPSCommitGrass.ps1 -Commit 47e46e3 -EngineRoot 'E:/Game/UE_5.8'
+```
+
+지정한 커밋을 별도 작업 트리에 체크아웃하고 UE 5.8 에디터 타깃을 빌드합니다. 에디터 Python이 `M_Grass3`의 `MPC_Wind` 배선을 검사한 뒤, `BezierGrassTest`에서 풍향 90°와 세기 0을 순서대로 적용합니다. 각 조건에서 F에 연결된 블루프린트 이벤트를 호출해 절단 마스크, 절단 위치의 버스트, 두 Niagara 시스템의 실제 입자 수를 확인합니다.
+
+결과와 로그는 기본적으로 `C:/RTPS-G/<run_id>/`에 남습니다. `result.json`의 `result`는 `PASS` 또는 `FAIL`이고, 실패한 단계는 `stage`, 상세 원인은 `message`에서 확인할 수 있습니다. 종료 코드는 각각 0과 1입니다. 실행을 마치면 작업 트리를 정리합니다.
+
 ## CLI 런타임 검증
 
 Development 실행 파일을 `-RTPSRuntimeTestDir=<디렉터리>`로 실행하면 해당 디렉터리에 `events.jsonl`을 기록하고 `command.json`을 읽습니다. 실행마다 새 디렉터리를 사용합니다. 호스트와 참가자는 서로 다른 디렉터리를 사용합니다.

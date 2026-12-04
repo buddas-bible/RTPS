@@ -1,0 +1,136 @@
+#include "Grass/RTPSVegetationGridSubsystem.h"
+
+#include "Components/InstancedStaticMeshComponent.h"
+#include "DrawDebugHelpers.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "Grass/RTPSGrassStumpSubsystem.h"
+#include "Kismet/KismetMaterialLibrary.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialParameterCollection.h"
+#include "UObject/UObjectIterator.h"
+
+namespace
+{
+constexpr double CellSize = 100.0;
+constexpr TCHAR GrassMeshPath[] = TEXT("/Game/ThirdPerson/Maps/_GENERATED/Su/SM_Grass.SM_Grass");
+constexpr TCHAR GrassMaterialPath[] = TEXT("/Game/Materials/M_Grass3.M_Grass3");
+
+FIntPoint CellCoordinates(FVector WorldLocation)
+{
+	return FIntPoint(FMath::FloorToInt(WorldLocation.X / CellSize), FMath::FloorToInt(WorldLocation.Y / CellSize));
+}
+}
+
+void URTPSVegetationGridSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+	IndexUpdates = FInstancedStaticMeshDelegates::OnInstanceIndexUpdated.AddUObject(
+		this, &URTPSVegetationGridSubsystem::OnIndexUpdated);
+}
+
+void URTPSVegetationGridSubsystem::Deinitialize()
+{
+	FInstancedStaticMeshDelegates::OnInstanceIndexUpdated.Remove(IndexUpdates);
+	Super::Deinitialize();
+}
+
+const UMaterialInterface* URTPSVegetationGridSubsystem::GetGrassMaterial(const UInstancedStaticMeshComponent& Component)
+{
+	const UStaticMesh* Mesh = Component.GetStaticMesh();
+	if (!Mesh || Mesh->GetPathName() != GrassMeshPath)
+	{
+		return nullptr;
+	}
+	const UMaterialInterface* Material = Component.GetMaterial(0);
+	const UMaterial* Base = Material ? Material->GetMaterial() : nullptr;
+	return Base && Base->GetPathName() == GrassMaterialPath ? Material : nullptr;
+}
+
+void URTPSVegetationGridSubsystem::OnIndexUpdated(UInstancedStaticMeshComponent* Component,
+	TArrayView<const FInstancedStaticMeshDelegates::FInstanceIndexUpdateData> Updates)
+{
+	if (!Cells.IsEmpty() && Component->GetWorld() == GetWorld()
+		&& !Updates.IsEmpty() && GetGrassMaterial(*Component))
+	{
+		InvalidateDistribution();
+	}
+}
+
+float URTPSVegetationGridSubsystem::GetCellMoisture(FVector WorldLocation, float DefaultMoisture) const
+{
+	const float* Override = MoistureOverrides.Find(CellCoordinates(WorldLocation));
+	return Override ? *Override : DefaultMoisture;
+}
+
+void URTPSVegetationGridSubsystem::SetCellMoisture(FVector WorldLocation, float Moisture)
+{
+	MoistureOverrides.Add(CellCoordinates(WorldLocation), FMath::Clamp(Moisture, 0.0f, 1.0f));
+}
+
+FRTPSVegetationCell URTPSVegetationGridSubsystem::GetCellAtLocation(FVector WorldLocation)
+{
+	const FIntPoint Coordinates = CellCoordinates(WorldLocation);
+	FCachedCell& Cell = Cells.FindOrAdd(Coordinates);
+	if (Cell.Revision != DistributionRevision)
+	{
+		FRTPSVegetationCell State;
+		State.Coordinates = Coordinates;
+		UWorld* World = GetWorld();
+		URTPSGrassStumpSubsystem* Stumps = World->GetSubsystem<URTPSGrassStumpSubsystem>();
+		const FVector2D Min(Coordinates.X * CellSize, Coordinates.Y * CellSize);
+		const FVector2D Max = Min + FVector2D(CellSize, CellSize);
+		for (UInstancedStaticMeshComponent* Component : TObjectRange<UInstancedStaticMeshComponent>())
+		{
+			if (!IsValid(Component) || Component->GetWorld() != World || !Component->IsRegistered()
+				|| !GetGrassMaterial(*Component))
+			{
+				continue;
+			}
+			const FBox Bounds = Component->Bounds.GetBox().ExpandBy(1.0);
+			const FBox Region(FVector(Min.X, Min.Y, Bounds.Min.Z), FVector(Max.X, Max.Y, Bounds.Max.Z));
+			if (!Bounds.Intersect(Region))
+			{
+				continue;
+			}
+			for (const int32 Index : Component->GetInstancesOverlappingBox(Region, true))
+			{
+				FTransform Transform;
+				if (!Component->GetInstanceTransform(Index, Transform, true)
+					|| CellCoordinates(Transform.GetLocation()) != Coordinates)
+				{
+					continue;
+				}
+				++State.InstanceCount;
+				const float Remaining = Stumps->GetRemainingFraction(Component, Index);
+				State.StumpCount += Remaining < 1.0f;
+				State.Fuel += Remaining;
+			}
+		}
+		Cell.State = State;
+		Cell.Revision = DistributionRevision;
+	}
+
+	float DefaultMoisture = 1.0f;
+	UMaterialParameterCollection* Collection = FindObject<UMaterialParameterCollection>(
+		nullptr, TEXT("/Game/Materials/MPC_GrassInteraction.MPC_GrassInteraction"));
+	if (Collection && Collection->GetParameterId(TEXT("Moisture")).IsValid())
+	{
+		DefaultMoisture = FMath::Clamp(UKismetMaterialLibrary::GetScalarParameterValue(this, Collection, TEXT("Moisture")), 0.0f, 1.0f);
+	}
+	Cell.State.Moisture = GetCellMoisture(WorldLocation, DefaultMoisture);
+	return Cell.State;
+}
+
+void URTPSVegetationGridSubsystem::DrawCell(FVector WorldLocation, float Duration)
+{
+	const FRTPSVegetationCell Cell = GetCellAtLocation(WorldLocation);
+	const FVector Center((Cell.Coordinates.X + 0.5) * CellSize, (Cell.Coordinates.Y + 0.5) * CellSize, WorldLocation.Z);
+	const FColor Color = Cell.InstanceCount > 0
+		? FMath::Lerp(FLinearColor(1, 0.35f, 0), FLinearColor(0, 0.8f, 1), Cell.Moisture).ToFColor(true)
+		: FColor::Silver;
+	DrawDebugBox(GetWorld(), Center, FVector(CellSize * 0.5, CellSize * 0.5, 5), Color, false, Duration);
+	DrawDebugString(GetWorld(), Center + FVector(0, 0, 15),
+		FString::Printf(TEXT("Grass %d  Stumps %d  Moisture %.2f  Fuel %.2f"),
+			Cell.InstanceCount, Cell.StumpCount, Cell.Moisture, Cell.Fuel), nullptr, Color, Duration);
+}

@@ -15,7 +15,8 @@ public:
 	void Initialize(FSubsystemCollectionBase& Collection) override;
 	void Deinitialize() override;
 	bool Contains(UInstancedStaticMeshComponent* Component, int32 Index);
-	void Track(UInstancedStaticMeshComponent* Component, int32 Index);
+	float GetRemainingFraction(UInstancedStaticMeshComponent* Component, int32 Index);
+	void Track(UInstancedStaticMeshComponent* Component, int32 Index, float RemainingFraction);
 
 private:
 	struct FStump
@@ -23,6 +24,7 @@ private:
 		FTransform Original;
 		FTransform Expected;
 		double CutTime = 0;
+		float RemainingFraction = 1.0f;
 	};
 
 	struct FComponentStumps

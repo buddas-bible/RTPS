@@ -1,6 +1,8 @@
 #include "Character/RTPSCharacterPlayer.h"
 
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Engine/World.h"
+#include "Grass/RTPSVegetationGridSubsystem.h"
 #include "Kismet/KismetMaterialLibrary.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialParameterCollection.h"
@@ -19,16 +21,16 @@ void ARTPSCharacterPlayer::SpawnGrassCutPieces()
 		nullptr, TEXT("/Game/Materials/MPC_GrassInteraction.MPC_GrassInteraction"));
 	static const FName MoistureName(TEXT("Moisture"));
 	static const FName DryTintName(TEXT("DryTint"));
-	float Moisture = 1.0f;
-	FLinearColor Tint = FLinearColor::White;
+	float DefaultMoisture = 1.0f;
+	FLinearColor DryTint = FLinearColor::White;
 	if (MoistureParameters && MoistureParameters->GetParameterId(MoistureName).IsValid()
 		&& MoistureParameters->GetParameterId(DryTintName).IsValid())
 	{
-		Moisture = FMath::Clamp(UKismetMaterialLibrary::GetScalarParameterValue(this, MoistureParameters, MoistureName), 0.0f, 1.0f);
-		const FLinearColor DryTint = UKismetMaterialLibrary::GetVectorParameterValue(this, MoistureParameters, DryTintName);
-		Tint = FMath::Lerp(DryTint, FLinearColor::White, Moisture);
-		Tint.A = 1.0f;
+		DefaultMoisture = FMath::Clamp(UKismetMaterialLibrary::GetScalarParameterValue(this, MoistureParameters, MoistureName), 0.0f, 1.0f);
+		DryTint = UKismetMaterialLibrary::GetVectorParameterValue(this, MoistureParameters, DryTintName);
+		DryTint.A = 1.0f;
 	}
+	const URTPSVegetationGridSubsystem* Grid = GetWorld()->GetSubsystem<URTPSVegetationGridSubsystem>();
 
 	TArray<FVector> Roots;
 	TArray<FVector4> Midpoints;
@@ -49,6 +51,8 @@ void ARTPSCharacterPlayer::SpawnGrassCutPieces()
 		FLinearColor TipColor = FLinearColor::Black;
 		Material->GetVectorParameterValue(FMaterialParameterInfo(TEXT("Grass Color2")), BaseColor);
 		Material->GetVectorParameterValue(FMaterialParameterInfo(TEXT("Grass Color3")), TipColor);
+		const float Moisture = Grid->GetCellMoisture(Piece.SourceTransform.GetLocation(), DefaultMoisture);
+		const FLinearColor Tint = FMath::Lerp(DryTint, FLinearColor::White, Moisture);
 		BaseColor *= Tint;
 		TipColor *= Tint;
 		float Width = 0.0f;

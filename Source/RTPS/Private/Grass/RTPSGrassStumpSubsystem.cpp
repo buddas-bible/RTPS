@@ -5,6 +5,7 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Dom/JsonObject.h"
 #include "Engine/World.h"
+#include "Grass/RTPSVegetationGridSubsystem.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
@@ -45,22 +46,28 @@ void URTPSGrassStumpSubsystem::OnIndexUpdated(UInstancedStaticMeshComponent* Com
 
 bool URTPSGrassStumpSubsystem::Contains(UInstancedStaticMeshComponent* Component, int32 Index)
 {
+	return GetRemainingFraction(Component, Index) < 1.0f;
+}
+
+float URTPSGrassStumpSubsystem::GetRemainingFraction(UInstancedStaticMeshComponent* Component, int32 Index)
+{
 	FComponentStumps* Batch = Pending.Find(Component);
 	if (!Batch)
 	{
-		return false;
+		return 1.0f;
 	}
 	if (Batch->InstanceCount != Component->GetInstanceCount())
 	{
 		Pending.Remove(Component);
-		return false;
+		return 1.0f;
 	}
 	const FStump* Stump = Batch->Stumps.Find(Index);
 	FTransform Current;
-	return Stump && Component->GetInstanceTransform(Index, Current) && Current.Equals(Stump->Expected);
+	return Stump && Component->GetInstanceTransform(Index, Current) && Current.Equals(Stump->Expected)
+		? Stump->RemainingFraction : 1.0f;
 }
 
-void URTPSGrassStumpSubsystem::Track(UInstancedStaticMeshComponent* Component, int32 Index)
+void URTPSGrassStumpSubsystem::Track(UInstancedStaticMeshComponent* Component, int32 Index, float RemainingFraction)
 {
 	FTransform Original;
 	if (!Component->GetInstanceTransform(Index, Original))
@@ -69,7 +76,7 @@ void URTPSGrassStumpSubsystem::Track(UInstancedStaticMeshComponent* Component, i
 	}
 	FComponentStumps& Batch = Pending.FindOrAdd(Component);
 	Batch.InstanceCount = Component->GetInstanceCount();
-	Batch.Stumps.Add(Index, {Original, Original, GetWorld()->GetTimeSeconds()});
+	Batch.Stumps.Add(Index, {Original, Original, GetWorld()->GetTimeSeconds(), RemainingFraction});
 	if (!GetWorld()->GetTimerManager().IsTimerActive(Timer))
 	{
 		GetWorld()->GetTimerManager().SetTimer(Timer, this, &URTPSGrassStumpSubsystem::UpdateStumps, UpdateInterval, true);
@@ -135,6 +142,10 @@ void URTPSGrassStumpSubsystem::UpdateStumps()
 			}
 			const double RemoveMs = (FPlatformTime::Seconds() - Start) * 1000.0;
 			Batch.InstanceCount = Component->GetInstanceCount();
+			if (Before != Batch.InstanceCount)
+			{
+				GetWorld()->GetSubsystem<URTPSVegetationGridSubsystem>()->InvalidateDistribution();
+			}
 			if (Before - Batch.InstanceCount == Expired.Num())
 			{
 				for (int32 Index : Expired)

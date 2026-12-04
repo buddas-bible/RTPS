@@ -1,5 +1,6 @@
 #include "Character/RTPSCharacterPlayer.h"
 #include "Grass/RTPSGrassStumpSubsystem.h"
+#include "Grass/RTPSVegetationGridSubsystem.h"
 
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Dom/JsonObject.h"
@@ -17,8 +18,6 @@
 
 namespace
 {
-constexpr TCHAR GrassMesh[] = TEXT("/Game/ThirdPerson/Maps/_GENERATED/Su/SM_Grass.SM_Grass");
-constexpr TCHAR GrassMaterial[] = TEXT("/Game/Materials/M_Grass3.M_Grass3");
 constexpr TCHAR GrassInteraction[] = TEXT("/Game/Materials/MPC_GrassInteraction.MPC_GrassInteraction");
 constexpr double CentimetersPerBladeUnit = 100.0;
 
@@ -144,13 +143,12 @@ int32 ARTPSCharacterPlayer::CaptureGrassCut()
 	double MaxCurveError = 0.0;
 	for (UInstancedStaticMeshComponent* Component : TObjectRange<UInstancedStaticMeshComponent>())
 	{
-		if (!IsValid(Component) || Component->GetWorld() != World || !Component->IsRegistered()
-			|| !Component->GetStaticMesh() || Component->GetStaticMesh()->GetPathName() != GrassMesh)
+		if (!IsValid(Component) || Component->GetWorld() != World || !Component->IsRegistered())
 		{
 			continue;
 		}
-		const UMaterialInterface* Material = Component->GetMaterial(0);
-		if (!Material || !Material->GetMaterial() || Material->GetMaterial()->GetPathName() != GrassMaterial)
+		const UMaterialInterface* Material = URTPSVegetationGridSubsystem::GetGrassMaterial(*Component);
+		if (!Material)
 		{
 			continue;
 		}
@@ -177,7 +175,7 @@ int32 ARTPSCharacterPlayer::CaptureGrassCut()
 			{
 				continue;
 			}
-			Stumps->Track(Component, Index);
+			Stumps->Track(Component, Index, static_cast<float>(CutT));
 
 			FGrassQuadratic Stump;
 			FGrassQuadratic Tip;
@@ -234,6 +232,10 @@ int32 ARTPSCharacterPlayer::CaptureGrassCut()
 		FFileHelper::SaveStringToFile(Line + TEXT("\n"), *OutputPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,
 			&IFileManager::Get(), FILEWRITE_Append);
 	}
-	SpawnGrassCutPieces();
+	if (!LastGrassCut.IsEmpty())
+	{
+		World->GetSubsystem<URTPSVegetationGridSubsystem>()->InvalidateDistribution();
+		SpawnGrassCutPieces();
+	}
 	return LastGrassCut.Num();
 }

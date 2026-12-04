@@ -139,6 +139,12 @@ def tick(_):
         records = lines("removals.jsonl")
         report["removal_batches"] = records
         report["removed"] = sum(r["before"] - r["after"] for r in records)
+        report["max_remove_batch_ms"] = max((r["remove_ms"] for r in records), default=0.0)
+        report["total_remove_ms"] = sum(r["remove_ms"] for r in records)
+        tick_times = Counter()
+        for record in records:
+            tick_times[record["world_seconds"]] += record["remove_ms"]
+        report["max_remove_tick_ms"] = max(tick_times.values(), default=0.0)
         assert report["removed"] == expected_count, "Batch removal count differs from the cut count"
         for name, expected in removed_roots.items():
             component = components[name]
@@ -147,12 +153,6 @@ def tick(_):
             assert after == original_transforms[name] - expected, "A cut root survived or an unrelated root was removed"
         report["instance_count_before"] = sum(initial_counts.values())
         report["instance_count_after"] = sum(components[name].get_instance_count() for name in initial_counts)
-        report["max_remove_batch_ms"] = max(r["remove_ms"] for r in records)
-        report["total_remove_ms"] = sum(r["remove_ms"] for r in records)
-        tick_times = Counter()
-        for record in records:
-            tick_times[record["world_seconds"]] += record["remove_ms"]
-        report["max_remove_tick_ms"] = max(tick_times.values())
         report["stage"] = "complete"
         return finish(True)
     except Exception:

@@ -23,9 +23,64 @@ $report = [ordered]@{
     graph = $null
     cases = @()
     s05 = $null
+    s06 = $null
 }
 $checkedOut = $false
 $editor = $null
+
+function Invoke-GrassStage($name, $verifier, $featureFile, $directoryVariable) {
+    $key = $name.ToLowerInvariant()
+    if (!(Test-Path -LiteralPath (Join-Path $worktree "Tools/$verifier")) -and
+        !(Test-Path -LiteralPath (Join-Path $worktree $featureFile))) {
+        $report[$key] = @{ result = 'SKIPPED'; reason = "The selected commit predates $name." }
+        return
+    }
+
+    $report.stage = "$key/editor_startup"
+    $directory = (New-Item -ItemType Directory -Path (Join-Path $run $name)).FullName
+    $runtimeReport = Join-Path $directory "$name-result.json"
+    $log = Join-Path $directory 'Editor.log'
+    $cuts = Join-Path $directory 'cuts.jsonl'
+    $record = [ordered]@{ editor_log = $log; runtime_report = $runtimeReport; cuts = $cuts; observation = $null }
+    $report[$key] = $record
+    Write-Host "Running $name grass verification"
+    $arguments = @(('"{0}"' -f $project), ('-ExecutePythonScript="{0}"' -f (Join-Path $PSScriptRoot $verifier)),
+        ('-abslog="{0}"' -f $log), ('-RTPSGrassCutJson="{0}"' -f $cuts),
+        '-unattended', '-NoSplash', '-NoSourceControl', '-NoSound')
+    if ($key -eq 's06') {
+        $record.removals = Join-Path $directory 'removals.jsonl'
+        $arguments += '-RTPSGrassStumpJson="{0}"' -f $record.removals
+    }
+    $previousDirectory = [Environment]::GetEnvironmentVariable($directoryVariable)
+    try {
+        [Environment]::SetEnvironmentVariable($directoryVariable, $directory)
+        $process = Start-Process -FilePath $editorExe -ArgumentList $arguments -WorkingDirectory $worktree -WindowStyle Hidden -PassThru
+    } finally {
+        [Environment]::SetEnvironmentVariable($directoryVariable, $previousDirectory)
+    }
+    try {
+        $exited = $process.WaitForExit($EditorTimeoutSeconds * 1000)
+        if (Test-Path -LiteralPath $runtimeReport -PathType Leaf) {
+            $result = Get-Content -LiteralPath $runtimeReport -Raw | ConvertFrom-Json
+            $record.observation = $result
+            $report.stage = "$key/$($result.stage)"
+            if ($result.result -eq 'FAIL') { throw $result.error }
+        }
+        if (!$exited) { throw "$name editor verification timed out after $EditorTimeoutSeconds seconds." }
+        if ($record.observation.result -ne 'PASS') {
+            throw "$name editor exited with code $($process.ExitCode) before verification completed. See $name/Editor.log."
+        }
+        if ($process.ExitCode -ne 0) {
+            $report.stage = "$key/editor_shutdown"
+            throw "$name editor exited with code $($process.ExitCode). See $name/Editor.log."
+        }
+    } finally {
+        if (!$process.HasExited) {
+            Stop-Process -Id $process.Id
+            $process.WaitForExit()
+        }
+    }
+}
 
 try {
     $sha = git -C $repo rev-parse --verify --quiet "${Commit}^{commit}"
@@ -80,46 +135,8 @@ try {
         throw "Editor exited with code $($editor.ExitCode). See Editor.log."
     }
 
-    # Older revisions still support the original wind and cut checks.
-    $s05Script = Join-Path $worktree 'Tools/Verify-RTPSGrassCutPieces.py'
-    $s05Asset = Join-Path $worktree 'Content/Materials/NS_GrassCutPieces.uasset'
-    if ((Test-Path -LiteralPath $s05Script) -or (Test-Path -LiteralPath $s05Asset)) {
-        $report.stage = 's05/editor_startup'
-        $s05Dir = (New-Item -ItemType Directory -Path (Join-Path $run 'S05')).FullName
-        $s05Report = Join-Path $s05Dir 'S05-result.json'
-        $s05Log = Join-Path $s05Dir 'Editor.log'
-        $cuts = Join-Path $s05Dir 'cuts.jsonl'
-        $report.s05 = [ordered]@{ editor_log = $s05Log; runtime_report = $s05Report; cuts = $cuts; observation = $null }
-        Write-Host 'Running S05 grass piece verification'
-        $arguments = @(('"{0}"' -f $project), ('-ExecutePythonScript="{0}"' -f "$PSScriptRoot/Verify-RTPSGrassCutPieces.py"),
-            ('-abslog="{0}"' -f $s05Log), ('-RTPSGrassCutJson="{0}"' -f $cuts),
-            '-unattended', '-NoSplash', '-NoSourceControl', '-NoSound')
-        $previousTestDirectory = $env:RTPS_GRASS_PIECE_TEST_DIR
-        try {
-            $env:RTPS_GRASS_PIECE_TEST_DIR = $s05Dir
-            $editor = Start-Process -FilePath $editorExe -ArgumentList $arguments -WorkingDirectory $worktree -WindowStyle Hidden -PassThru
-        } finally {
-            $env:RTPS_GRASS_PIECE_TEST_DIR = $previousTestDirectory
-        }
-
-        $exited = $editor.WaitForExit($EditorTimeoutSeconds * 1000)
-        if (Test-Path -LiteralPath $s05Report -PathType Leaf) {
-            $s05 = Get-Content -LiteralPath $s05Report -Raw | ConvertFrom-Json
-            $report.s05.observation = $s05
-            $report.stage = "s05/$($s05.stage)"
-            if ($s05.result -eq 'FAIL') { throw $s05.error }
-        }
-        if (!$exited) { throw "S05 editor verification timed out after $EditorTimeoutSeconds seconds." }
-        if ($report.s05.observation.result -ne 'PASS') {
-            throw "S05 editor exited with code $($editor.ExitCode) before verification completed. See S05/Editor.log."
-        }
-        if ($editor.ExitCode -ne 0) {
-            $report.stage = 's05/editor_shutdown'
-            throw "S05 editor exited with code $($editor.ExitCode). See S05/Editor.log."
-        }
-    } else {
-        $report.s05 = @{ result = 'SKIPPED'; reason = 'The selected commit predates the S05 assets and verifier.' }
-    }
+    Invoke-GrassStage 'S05' 'Verify-RTPSGrassCutPieces.py' 'Content/Materials/NS_GrassCutPieces.uasset' 'RTPS_GRASS_PIECE_TEST_DIR'
+    Invoke-GrassStage 'S06' 'Verify-RTPSGrassStumps.py' 'Source/RTPS/Private/Grass/RTPSGrassStumpSubsystem.cpp' 'RTPS_GRASS_STUMP_TEST_DIR'
     $report.stage = 'complete'
     $report.result = 'PASS'
 } catch {

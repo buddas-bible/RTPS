@@ -58,12 +58,14 @@ UE 5.8.4의 Win64 Development 빌드에서 이전 출력을 지우고 735개 패
 ## 잔디 바람과 절단 검증
 
 ```powershell
-pwsh -NoProfile -File ./Tools/Test-RTPSCommitGrass.ps1 -Commit 0b69ade
+pwsh -NoProfile -File ./Tools/Test-RTPSCommitGrass.ps1 -Commit 230e1ab
 ```
 
 지정한 커밋을 별도 작업 트리에 체크아웃하고 UE 5.8 에디터 타깃을 빌드합니다. 에디터 Python이 `M_Grass3`의 `MPC_Wind` 배선을 검사한 뒤, `BezierGrassTest`에서 풍향 90°와 세기 0을 순서대로 적용합니다. 각 조건에서 F에 연결된 블루프린트 이벤트를 호출해 절단 마스크, 절단 위치의 버스트, 두 Niagara 시스템의 실제 입자 수를 확인합니다.
 
 S05가 포함된 커밋은 같은 빌드로 `BezierGrassTest`를 새로 열고 화면 캡처 없이 F 입력을 실행합니다. Niagara의 입자 수, S04 곡선 제어점과의 오차, 원본 잔디 팔레트, 지면 충돌과 수명 종료를 확인합니다. 통합 `result.json`의 `s05.observation`에 측정값이 들어가고, S05 실패 단계는 `s05/verify_shape`처럼 기록됩니다. S05 이전 커밋은 기존 검증을 실행하고 S05를 `SKIPPED`로 표시합니다.
+
+S06이 포함된 커밋은 같은 빌드로 새 세션에서 F를 두 번 입력합니다. 밑동의 유지와 축소를 관찰하고, 실제로 제거된 인스턴스의 위치와 개수를 두 절단의 기록과 비교합니다. `s06.observation`에 묶음당 최대 제거 시간 `max_remove_batch_ms`, 업데이트당 최대 제거 시간 `max_remove_tick_ms`, 전체 제거 시간 `total_remove_ms`가 기록됩니다. 실패 단계는 `s06/remove` 같은 형태로 표시됩니다. S06 이전 커밋의 S06 결과는 `SKIPPED`입니다.
 
 결과와 로그는 기본적으로 `C:/RTPS-G/<run_id>/`에 남습니다. `result.json`의 `result`는 `PASS` 또는 `FAIL`이고, 실패한 단계는 `stage`, 상세 원인은 `message`에서 확인할 수 있습니다. 종료 코드는 각각 0과 1입니다. 실행을 마치면 작업 트리를 정리합니다.
 

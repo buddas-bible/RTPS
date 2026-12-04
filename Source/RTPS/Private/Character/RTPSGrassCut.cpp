@@ -241,5 +241,6 @@ int32 ARTPSCharacterPlayer::CaptureGrassCut()
 		FFileHelper::SaveStringToFile(Line + TEXT("\n"), *OutputPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,
 			&IFileManager::Get(), FILEWRITE_Append);
 	}
+	SpawnGrassCutPieces();
 	return LastGrassCut.Num();
 }

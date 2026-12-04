@@ -2,6 +2,7 @@
 
 
 #include "Character/RTPSCharacterPlayer.h"
+#include "NiagaraSystem.h"
 #include "Camera/CameraComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Components/WidgetComponent.h"
@@ -42,6 +43,9 @@ void ARTPSCharacterPlayer::CaptureGrassCutInput()
 
 ARTPSCharacterPlayer::ARTPSCharacterPlayer()
 {
+	static ConstructorHelpers::FObjectFinderOptional<UNiagaraSystem> CutPieces(
+		TEXT("/Game/Materials/NS_GrassCutPieces.NS_GrassCutPieces"));
+	GrassCutPiecesEffect = CutPieces.Get();
 	// Camera
 	CameraBoom = CreateDefaultSubobject<USpringArmComponent>( TEXT( "CameraBoom" ) );
 	CameraBoom->SetupAttachment( RootComponent );

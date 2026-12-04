@@ -12,6 +12,7 @@ class UVoxelEditComponent;
 class AVoxelEditorPawn;
 class UInputMappingContext;
 class UInstancedStaticMeshComponent;
+class UNiagaraSystem;
 
 struct FRTPSGrassCutPiece
 {
@@ -48,6 +49,9 @@ protected:
 	TWeakObjectPtr<UInputComponent> GrassCutInputComponent;
 	TMap<TWeakObjectPtr<UInstancedStaticMeshComponent>, TMap<int32, FTransform>> CapturedGrassInstances;
 	TArray<FRTPSGrassCutPiece> LastGrassCut;
+	UPROPERTY()
+	TObjectPtr<UNiagaraSystem> GrassCutPiecesEffect;
+	void SpawnGrassCutPieces();
 	void CaptureGrassCutInput();
 #pragma region Actor lifecycle
 	void BeginPlay() override;

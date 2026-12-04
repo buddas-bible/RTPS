@@ -1,0 +1,204 @@
+#include "Grass/RTPSGrassStumpSubsystem.h"
+
+#include "Algo/BinarySearch.h"
+#include "Algo/Reverse.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Dom/JsonObject.h"
+#include "Engine/World.h"
+#include "HAL/PlatformTime.h"
+#include "Misc/CommandLine.h"
+#include "Misc/FileHelper.h"
+#include "Policies/CondensedJsonPrintPolicy.h"
+#include "Serialization/JsonSerializer.h"
+
+namespace
+{
+constexpr float StumpHoldSeconds = 3.0f;
+constexpr float StumpFadeSeconds = 1.0f;
+constexpr float UpdateInterval = 1.0f / 30.0f;
+}
+
+void URTPSGrassStumpSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+	IndexUpdates = FInstancedStaticMeshDelegates::OnInstanceIndexUpdated.AddUObject(
+		this, &URTPSGrassStumpSubsystem::OnIndexUpdated);
+}
+
+void URTPSGrassStumpSubsystem::Deinitialize()
+{
+	FInstancedStaticMeshDelegates::OnInstanceIndexUpdated.Remove(IndexUpdates);
+	GetWorld()->GetTimerManager().ClearTimer(Timer);
+	Pending.Reset();
+	Super::Deinitialize();
+}
+
+void URTPSGrassStumpSubsystem::OnIndexUpdated(UInstancedStaticMeshComponent* Component,
+	TArrayView<const FInstancedStaticMeshDelegates::FInstanceIndexUpdateData> Updates)
+{
+	if (!bRemoving && !Updates.IsEmpty())
+	{
+		// A replacement generation owns its instances. Never carry pending cuts into it.
+		Pending.Remove(Component);
+	}
+}
+
+bool URTPSGrassStumpSubsystem::Contains(UInstancedStaticMeshComponent* Component, int32 Index)
+{
+	FComponentStumps* Batch = Pending.Find(Component);
+	if (!Batch)
+	{
+		return false;
+	}
+	if (Batch->InstanceCount != Component->GetInstanceCount())
+	{
+		Pending.Remove(Component);
+		return false;
+	}
+	const FStump* Stump = Batch->Stumps.Find(Index);
+	FTransform Current;
+	return Stump && Component->GetInstanceTransform(Index, Current) && Current.Equals(Stump->Expected);
+}
+
+void URTPSGrassStumpSubsystem::Track(UInstancedStaticMeshComponent* Component, int32 Index)
+{
+	FTransform Original;
+	if (!Component->GetInstanceTransform(Index, Original))
+	{
+		return;
+	}
+	FComponentStumps& Batch = Pending.FindOrAdd(Component);
+	Batch.InstanceCount = Component->GetInstanceCount();
+	Batch.Stumps.Add(Index, {Original, Original, GetWorld()->GetTimeSeconds()});
+	if (!GetWorld()->GetTimerManager().IsTimerActive(Timer))
+	{
+		GetWorld()->GetTimerManager().SetTimer(Timer, this, &URTPSGrassStumpSubsystem::UpdateStumps, UpdateInterval, true);
+	}
+}
+
+void URTPSGrassStumpSubsystem::UpdateStumps()
+{
+	const double Now = GetWorld()->GetTimeSeconds();
+	for (auto BatchIt = Pending.CreateIterator(); BatchIt; ++BatchIt)
+	{
+		UInstancedStaticMeshComponent* Component = BatchIt.Key().Get();
+		FComponentStumps& Batch = BatchIt.Value();
+		if (!Component || !Component->IsRegistered() || Component->GetInstanceCount() != Batch.InstanceCount)
+		{
+			BatchIt.RemoveCurrent();
+			continue;
+		}
+
+		bool bScaled = false;
+		TArray<int32> Expired;
+		for (auto StumpIt = Batch.Stumps.CreateIterator(); StumpIt; ++StumpIt)
+		{
+			const int32 Index = StumpIt.Key();
+			FStump& Stump = StumpIt.Value();
+			FTransform Current;
+			if (!Component->GetInstanceTransform(Index, Current) || !Current.Equals(Stump.Expected))
+			{
+				StumpIt.RemoveCurrent();
+				continue;
+			}
+			const double Alpha = (Now - Stump.CutTime - StumpHoldSeconds) / StumpFadeSeconds;
+			if (Alpha >= 1.0)
+			{
+				Expired.Add(Index);
+			}
+			else if (Alpha > 0.0)
+			{
+				FTransform Smaller = Stump.Original;
+				Smaller.SetScale3D(Stump.Original.GetScale3D() * FMath::InterpEaseInOut(1.0, 0.01, Alpha, 2.0));
+				if (Component->UpdateInstanceTransform(Index, Smaller, false, false, true))
+				{
+					Component->GetInstanceTransform(Index, Stump.Expected);
+					bScaled = true;
+				}
+			}
+		}
+
+		if (!Expired.IsEmpty())
+		{
+			Expired.Sort(TGreater<int32>());
+			const int32 Before = Batch.InstanceCount;
+			const double Start = FPlatformTime::Seconds();
+			bool bUsedSwap;
+			{
+				TGuardValue<bool> Removing(bRemoving, true);
+				// PCG grass has no order dependency. Avoid shifting the entire array for each stump.
+				const bool bOriginalSwap = Component->bSupportRemoveAtSwap;
+				Component->SetRemoveSwap();
+				bUsedSwap = Component->SupportsRemoveSwap();
+				Component->RemoveInstances(Expired, true);
+				Component->bSupportRemoveAtSwap = bOriginalSwap;
+			}
+			const double RemoveMs = (FPlatformTime::Seconds() - Start) * 1000.0;
+			Batch.InstanceCount = Component->GetInstanceCount();
+			if (Before - Batch.InstanceCount == Expired.Num())
+			{
+				for (int32 Index : Expired)
+				{
+					Batch.Stumps.Remove(Index);
+				}
+				if (bUsedSwap)
+				{
+					int32 Last = Before - 1;
+					for (int32 Index : Expired)
+					{
+						FStump Moved;
+						if (Index != Last && Batch.Stumps.RemoveAndCopyValue(Last, Moved))
+						{
+							Batch.Stumps.Add(Index, MoveTemp(Moved));
+						}
+						--Last;
+					}
+				}
+				else
+				{
+					Algo::Reverse(Expired);
+					TMap<int32, FStump> Relocated;
+					for (auto& Entry : Batch.Stumps)
+					{
+						Relocated.Add(Entry.Key - Algo::LowerBound(Expired, Entry.Key), MoveTemp(Entry.Value));
+					}
+					Batch.Stumps = MoveTemp(Relocated);
+				}
+			}
+			else
+			{
+				Batch.Stumps.Reset();
+			}
+
+			FString Path;
+			if (FParse::Value(FCommandLine::Get(), TEXT("RTPSGrassStumpJson="), Path) && !Path.IsEmpty())
+			{
+				const TSharedRef<FJsonObject> Record = MakeShared<FJsonObject>();
+				Record->SetStringField(TEXT("component"), Component->GetPathName());
+				Record->SetNumberField(TEXT("before"), Before);
+				Record->SetNumberField(TEXT("after"), Batch.InstanceCount);
+				Record->SetNumberField(TEXT("requested"), Expired.Num());
+				Record->SetNumberField(TEXT("remove_ms"), RemoveMs);
+				Record->SetNumberField(TEXT("world_seconds"), Now);
+				Record->SetBoolField(TEXT("swap_remove"), bUsedSwap);
+				FString Line;
+				const auto Writer = TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&Line);
+				FJsonSerializer::Serialize(Record, Writer);
+				FFileHelper::SaveStringToFile(Line + TEXT("\n"), *Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,
+					&IFileManager::Get(), FILEWRITE_Append);
+			}
+		}
+		if (bScaled)
+		{
+			Component->MarkRenderStateDirty();
+		}
+		if (Batch.Stumps.IsEmpty())
+		{
+			BatchIt.RemoveCurrent();
+		}
+	}
+	if (Pending.IsEmpty())
+	{
+		GetWorld()->GetTimerManager().ClearTimer(Timer);
+	}
+}

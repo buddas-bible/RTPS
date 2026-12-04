@@ -47,7 +47,6 @@ public:
 
 protected:
 	TWeakObjectPtr<UInputComponent> GrassCutInputComponent;
-	TMap<TWeakObjectPtr<UInstancedStaticMeshComponent>, TMap<int32, FTransform>> CapturedGrassInstances;
 	TArray<FRTPSGrassCutPiece> LastGrassCut;
 	UPROPERTY()
 	TObjectPtr<UNiagaraSystem> GrassCutPiecesEffect;

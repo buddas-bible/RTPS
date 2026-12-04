@@ -1,4 +1,5 @@
 #include "Character/RTPSCharacterPlayer.h"
+#include "Grass/RTPSGrassStumpSubsystem.h"
 
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Dom/JsonObject.h"
@@ -127,6 +128,7 @@ int32 ARTPSCharacterPlayer::CaptureGrassCut()
 	}
 
 	const FVector Center = GetActorLocation();
+	URTPSGrassStumpSubsystem* Stumps = World->GetSubsystem<URTPSGrassStumpSubsystem>();
 	const float Radius = UKismetMaterialLibrary::GetScalarParameterValue(this, Interaction, TEXT("CutRadius"));
 	if (Radius <= 0)
 	{
@@ -140,14 +142,6 @@ int32 ARTPSCharacterPlayer::CaptureGrassCut()
 	int32 DuplicateCount = 0;
 	double MaxJoinError = 0.0;
 	double MaxCurveError = 0.0;
-	for (auto It = CapturedGrassInstances.CreateIterator(); It; ++It)
-	{
-		if (!It.Key().IsValid())
-		{
-			It.RemoveCurrent();
-		}
-	}
-
 	for (UInstancedStaticMeshComponent* Component : TObjectRange<UInstancedStaticMeshComponent>())
 	{
 		if (!IsValid(Component) || Component->GetWorld() != World || !Component->IsRegistered()
@@ -172,19 +166,18 @@ int32 ARTPSCharacterPlayer::CaptureGrassCut()
 			{
 				continue;
 			}
+			if (Stumps->Contains(Component, Index))
+			{
+				++DuplicateCount;
+				continue;
+			}
 			FGrassQuadratic Original;
 			double CutT;
 			if (!Shape.GetRestCurve(*Component, Index, Transform, Original, CutT))
 			{
 				continue;
 			}
-			auto& Instances = CapturedGrassInstances.FindOrAdd(Component);
-			if (const FTransform* Previous = Instances.Find(Index); Previous && Previous->Equals(Transform))
-			{
-				++DuplicateCount;
-				continue;
-			}
-			Instances.Add(Index, Transform);
+			Stumps->Track(Component, Index);
 
 			FGrassQuadratic Stump;
 			FGrassQuadratic Tip;

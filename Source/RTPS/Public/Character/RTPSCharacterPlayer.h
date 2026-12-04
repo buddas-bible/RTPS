@@ -5,11 +5,23 @@
 #include "CoreMinimal.h"
 #include "Character/RTPSCharacterBase.h"
 #include "InputActionValue.h"
+#include "Containers/StaticArray.h"
 #include "RTPSCharacterPlayer.generated.h"
 
 class UVoxelEditComponent;
 class AVoxelEditorPawn;
 class UInputMappingContext;
+class UInstancedStaticMeshComponent;
+
+struct FRTPSGrassCutPiece
+{
+	TWeakObjectPtr<UInstancedStaticMeshComponent> Component;
+	int32 InstanceIndex = INDEX_NONE;
+	FTransform SourceTransform;
+	double CutT = 0.0;
+	TStaticArray<FVector, 3> Stump;
+	TStaticArray<FVector, 3> Tip;
+};
 
 /**
  * 
@@ -23,9 +35,20 @@ public:
 	ARTPSCharacterPlayer();
 	// APawn / ACharacter interface
 	void SetupPlayerInputComponent( class UInputComponent* PlayerInputComponent ) override;
+	virtual void PawnClientRestart() override;
+
+	/** Collects and splits the rest curves affected by the current F cut. */
+	UFUNCTION(BlueprintCallable, Category = "Grass")
+	int32 CaptureGrassCut();
+	const TArray<FRTPSGrassCutPiece>& GetLastGrassCut() const { return LastGrassCut; }
+
 	UInputMappingContext* GetDefaultMappingContext() const { return DefaultMappingContext; }
 
 protected:
+	TWeakObjectPtr<UInputComponent> GrassCutInputComponent;
+	TMap<TWeakObjectPtr<UInstancedStaticMeshComponent>, TMap<int32, FTransform>> CapturedGrassInstances;
+	TArray<FRTPSGrassCutPiece> LastGrassCut;
+	void CaptureGrassCutInput();
 #pragma region Actor lifecycle
 	void BeginPlay() override;
 	void OnPlayerStateChanged(APlayerState* NewPlayerState, APlayerState* OldPlayerState) override;

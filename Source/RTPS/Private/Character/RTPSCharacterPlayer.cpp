@@ -21,6 +21,23 @@
 #include "VoxelAuthoring/VoxelBrush.h"
 #include "VoxelAuthoring/VoxelEditComponent.h"
 
+void ARTPSCharacterPlayer::PawnClientRestart()
+{
+	Super::PawnClientRestart();
+
+	// Bind after the Blueprint input bindings have been installed.
+	if (InputComponent && GrassCutInputComponent.Get() != InputComponent)
+	{
+		InputComponent->BindKey(EKeys::F, IE_Pressed, this, &ARTPSCharacterPlayer::CaptureGrassCutInput).bConsumeInput = false;
+		GrassCutInputComponent = InputComponent;
+	}
+}
+
+void ARTPSCharacterPlayer::CaptureGrassCutInput()
+{
+	CaptureGrassCut();
+}
+
 // --- Construction ---
 
 ARTPSCharacterPlayer::ARTPSCharacterPlayer()

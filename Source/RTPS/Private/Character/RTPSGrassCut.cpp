@@ -1,0 +1,245 @@
+#include "Character/RTPSCharacterPlayer.h"
+
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Dom/JsonObject.h"
+#include "Kismet/KismetMaterialLibrary.h"
+#include "Materials/MaterialInterface.h"
+#include "Materials/Material.h"
+#include "Engine/World.h"
+#include "Engine/StaticMesh.h"
+#include "Materials/MaterialParameterCollection.h"
+#include "Misc/CommandLine.h"
+#include "Misc/FileHelper.h"
+#include "Policies/CondensedJsonPrintPolicy.h"
+#include "Serialization/JsonSerializer.h"
+#include "UObject/UObjectIterator.h"
+
+namespace
+{
+constexpr TCHAR GrassMesh[] = TEXT("/Game/ThirdPerson/Maps/_GENERATED/Su/SM_Grass.SM_Grass");
+constexpr TCHAR GrassMaterial[] = TEXT("/Game/Materials/M_Grass3.M_Grass3");
+constexpr TCHAR GrassInteraction[] = TEXT("/Game/Materials/MPC_GrassInteraction.MPC_GrassInteraction");
+constexpr double CentimetersPerBladeUnit = 100.0;
+
+struct FGrassQuadratic
+{
+	FVector P0;
+	FVector P1;
+	FVector P2;
+
+	FVector At(double T) const
+	{
+		const double S = 1.0 - T;
+		return S * S * P0 + 2.0 * S * T * P1 + T * T * P2;
+	}
+
+	void Split(double T, FGrassQuadratic& Stump, FGrassQuadratic& Tip) const
+	{
+		const FVector Left = FMath::Lerp(P0, P1, T);
+		const FVector Right = FMath::Lerp(P1, P2, T);
+		const FVector Joint = FMath::Lerp(Left, Right, T);
+		Stump = {P0, Left, Joint};
+		Tip = {Joint, Right, P2};
+	}
+};
+
+TSharedPtr<FJsonValue> JsonVector(const FVector& Point)
+{
+	return MakeShared<FJsonValueArray>(TArray<TSharedPtr<FJsonValue>>{
+		MakeShared<FJsonValueNumber>(Point.X), MakeShared<FJsonValueNumber>(Point.Y), MakeShared<FJsonValueNumber>(Point.Z)});
+}
+
+TArray<TSharedPtr<FJsonValue>> JsonCurve(const FGrassQuadratic& Curve)
+{
+	return {JsonVector(Curve.P0), JsonVector(Curve.P1), JsonVector(Curve.P2)};
+}
+
+float GetMaterialValue(const UMaterialInterface& Material, FName Parameter)
+{
+	float Value = 0;
+	Material.GetScalarParameterValue(FMaterialParameterInfo(Parameter), Value);
+	return Value;
+}
+
+struct FGrassShape
+{
+	double MidMin;
+	double MidMax;
+	double CurveMin;
+	double CurveMax;
+	double Height;
+	double CutHeight;
+
+	explicit FGrassShape(const UMaterialInterface& Material)
+		: MidMin(GetMaterialValue(Material, TEXT("Mid Point Min")))
+		, MidMax(GetMaterialValue(Material, TEXT("Mid Point Max")))
+		, CurveMin(GetMaterialValue(Material, TEXT("Curve Min")))
+		, CurveMax(GetMaterialValue(Material, TEXT("Curve Max")))
+		, Height(GetMaterialValue(Material, TEXT("Grass Height")))
+		, CutHeight(GetMaterialValue(Material, TEXT("CutHeight")))
+	{
+	}
+
+	bool GetRestCurve(const UInstancedStaticMeshComponent& Component, int32 Index,
+		const FTransform& Transform, FGrassQuadratic& Curve, double& CutT) const
+	{
+		if (Height <= 0.0 || CutHeight <= 0.0)
+		{
+			return false;
+		}
+
+		const int32 DataOffset = Index * Component.NumCustomDataFloats;
+		const auto CustomData = [&Component, DataOffset](int32 Channel)
+		{
+			const int32 Offset = DataOffset + Channel;
+			return Channel < Component.NumCustomDataFloats && Component.PerInstanceSMCustomData.IsValidIndex(Offset)
+				? static_cast<double>(Component.PerInstanceSMCustomData[Offset]) : 0.0;
+		};
+
+		// M_Grass3 uses channel 0 for RestP1.X and channel 1 for RestP1.Y.
+		const FVector Mid(FMath::Lerp(MidMin, MidMax, CustomData(0)), 0.0,
+			FMath::Lerp(CurveMin, CurveMax, CustomData(1)));
+		const FVector Tip(Height, 0.0, 0.0);
+		// Match the material's rest-length normalization for nearby blades.
+		const double RestLength = (2.0 * Tip.Size() + Mid.Size() + FVector::Distance(Mid, Tip)) / 3.0;
+		const double LengthScale = CentimetersPerBladeUnit * Transform.TransformVector(FVector::ForwardVector).Size() / RestLength;
+		Curve = {Transform.GetLocation(), Transform.TransformPosition(Mid * LengthScale),
+			Transform.TransformPosition(Tip * LengthScale)};
+		const double RestTipDistance = FVector::Distance(Curve.P0, Curve.P2);
+		if (RestTipDistance <= CutHeight)
+		{
+			return false;
+		}
+		CutT = CutHeight / RestTipDistance;
+		return FMath::IsFinite(CutT);
+	}
+};
+}
+
+int32 ARTPSCharacterPlayer::CaptureGrassCut()
+{
+	LastGrassCut.Reset();
+	UWorld* World = GetWorld();
+	UMaterialParameterCollection* Interaction = FindObject<UMaterialParameterCollection>(nullptr, GrassInteraction);
+	if (!World || !IsLocallyControlled() || !Interaction)
+	{
+		return 0;
+	}
+
+	const FVector Center = GetActorLocation();
+	const float Radius = UKismetMaterialLibrary::GetScalarParameterValue(this, Interaction, TEXT("CutRadius"));
+	if (Radius <= 0)
+	{
+		return 0;
+	}
+
+	FString OutputPath;
+	FParse::Value(FCommandLine::Get(), TEXT("RTPSGrassCutJson="), OutputPath);
+	TArray<TSharedPtr<FJsonValue>> Records;
+
+	int32 DuplicateCount = 0;
+	double MaxJoinError = 0.0;
+	double MaxCurveError = 0.0;
+	for (auto It = CapturedGrassInstances.CreateIterator(); It; ++It)
+	{
+		if (!It.Key().IsValid())
+		{
+			It.RemoveCurrent();
+		}
+	}
+
+	for (UInstancedStaticMeshComponent* Component : TObjectRange<UInstancedStaticMeshComponent>())
+	{
+		if (!IsValid(Component) || Component->GetWorld() != World || !Component->IsRegistered()
+			|| !Component->GetStaticMesh() || Component->GetStaticMesh()->GetPathName() != GrassMesh)
+		{
+			continue;
+		}
+		const UMaterialInterface* Material = Component->GetMaterial(0);
+		if (!Material || !Material->GetMaterial() || Material->GetMaterial()->GetPathName() != GrassMaterial)
+		{
+			continue;
+		}
+
+		const FGrassShape Shape(*Material);
+		const double VerticalExtent = FMath::Abs(Component->Bounds.Origin.Z - Center.Z) + Component->Bounds.BoxExtent.Z;
+		const FVector Extent(Radius, Radius, VerticalExtent + 1.0);
+		for (int32 Index : Component->GetInstancesOverlappingBox(FBox(Center - Extent, Center + Extent), true))
+		{
+			FTransform Transform;
+			if (!Component->GetInstanceTransform(Index, Transform, true)
+				|| FVector::DistSquaredXY(Transform.GetLocation(), Center) > FMath::Square(Radius))
+			{
+				continue;
+			}
+			FGrassQuadratic Original;
+			double CutT;
+			if (!Shape.GetRestCurve(*Component, Index, Transform, Original, CutT))
+			{
+				continue;
+			}
+			auto& Instances = CapturedGrassInstances.FindOrAdd(Component);
+			if (const FTransform* Previous = Instances.Find(Index); Previous && Previous->Equals(Transform))
+			{
+				++DuplicateCount;
+				continue;
+			}
+			Instances.Add(Index, Transform);
+
+			FGrassQuadratic Stump;
+			FGrassQuadratic Tip;
+			Original.Split(CutT, Stump, Tip);
+			FRTPSGrassCutPiece& Piece = LastGrassCut.AddDefaulted_GetRef();
+			Piece.Component = Component;
+			Piece.InstanceIndex = Index;
+			Piece.SourceTransform = Transform;
+			Piece.CutT = CutT;
+			Piece.Stump[0] = Stump.P0;
+			Piece.Stump[1] = Stump.P1;
+			Piece.Stump[2] = Stump.P2;
+			Piece.Tip[0] = Tip.P0;
+			Piece.Tip[1] = Tip.P1;
+			Piece.Tip[2] = Tip.P2;
+			if (OutputPath.IsEmpty())
+			{
+				continue;
+			}
+			MaxJoinError = FMath::Max(MaxJoinError, FVector::Distance(Stump.P2, Tip.P0));
+			for (const double Sample : {0.0, 0.25, 0.5, 0.75, 1.0})
+			{
+				MaxCurveError = FMath::Max(MaxCurveError, FVector::Distance(Stump.At(Sample), Original.At(CutT * Sample)));
+				MaxCurveError = FMath::Max(MaxCurveError, FVector::Distance(Tip.At(Sample), Original.At(CutT + (1.0 - CutT) * Sample)));
+			}
+			TSharedPtr<FJsonObject> Record = MakeShared<FJsonObject>();
+			Record->SetStringField(TEXT("component"), Component->GetPathName());
+			Record->SetNumberField(TEXT("instance_index"), Index);
+			Record->SetField(TEXT("root"), JsonVector(Transform.GetLocation()));
+			Record->SetField(TEXT("scale"), JsonVector(Transform.GetScale3D()));
+			const FRotator Rotation = Transform.Rotator();
+			Record->SetField(TEXT("rotation_pitch_yaw_roll"), JsonVector(FVector(Rotation.Pitch, Rotation.Yaw, Rotation.Roll)));
+			Record->SetNumberField(TEXT("cut_t"), CutT);
+			Record->SetArrayField(TEXT("stump"), JsonCurve(Stump));
+			Record->SetArrayField(TEXT("tip"), JsonCurve(Tip));
+			Records.Add(MakeShared<FJsonValueObject>(Record));
+		}
+	}
+
+	if (!OutputPath.IsEmpty())
+	{
+		const TSharedRef<FJsonObject> Summary = MakeShared<FJsonObject>();
+		Summary->SetStringField(TEXT("map"), World->GetMapName());
+		Summary->SetField(TEXT("center"), JsonVector(Center));
+		Summary->SetNumberField(TEXT("radius_cm"), Radius);
+		Summary->SetNumberField(TEXT("captured"), LastGrassCut.Num());
+		Summary->SetNumberField(TEXT("duplicates_skipped"), DuplicateCount);
+		Summary->SetNumberField(TEXT("max_join_error_cm"), MaxJoinError);
+		Summary->SetNumberField(TEXT("max_curve_reconstruction_error_cm"), MaxCurveError);
+		Summary->SetArrayField(TEXT("instances"), MoveTemp(Records));
+		FString Line;
+		const auto Writer = TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&Line);
+		FJsonSerializer::Serialize(Summary, Writer);
+		FFileHelper::SaveStringToFile(Line + TEXT("\n"), *OutputPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,
+			&IFileManager::Get(), FILEWRITE_Append);
+	}
+	return LastGrassCut.Num();
+}

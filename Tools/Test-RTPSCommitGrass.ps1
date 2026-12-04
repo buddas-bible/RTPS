@@ -25,6 +25,7 @@ $report = [ordered]@{
     s05 = $null
     s06 = $null
     s07 = $null
+    s08 = $null
 }
 $checkedOut = $false
 $editor = $null
@@ -45,9 +46,10 @@ function Invoke-GrassStage($name, $verifier, $featureFile, $directoryVariable) {
     $record = [ordered]@{ editor_log = $log; runtime_report = $runtimeReport; cuts = $cuts; observation = $null }
     $report[$key] = $record
     Write-Host "Running $name grass verification"
+    # Keep PIE collision and timer steps independent of the hidden editor's background throttle.
     $arguments = @(('"{0}"' -f $project), ('-ExecutePythonScript="{0}"' -f (Join-Path $PSScriptRoot $verifier)),
         ('-abslog="{0}"' -f $log), ('-RTPSGrassCutJson="{0}"' -f $cuts),
-        '-unattended', '-NoSplash', '-NoSourceControl', '-NoSound')
+        '-unattended', '-NoSplash', '-NoSourceControl', '-NoSound', '-benchmark', '-fps=60')
     if ($key -eq 's06') {
         $record.removals = Join-Path $directory 'removals.jsonl'
         $arguments += '-RTPSGrassStumpJson="{0}"' -f $record.removals
@@ -139,6 +141,7 @@ try {
     Invoke-GrassStage 'S05' 'Verify-RTPSGrassCutPieces.py' 'Content/Materials/NS_GrassCutPieces.uasset' 'RTPS_GRASS_PIECE_TEST_DIR'
     Invoke-GrassStage 'S06' 'Verify-RTPSGrassStumps.py' 'Source/RTPS/Private/Grass/RTPSGrassStumpSubsystem.cpp' 'RTPS_GRASS_STUMP_TEST_DIR'
     Invoke-GrassStage 'S07' 'Verify-RTPSGrassMoisture.py' $null 'RTPS_GRASS_MOISTURE_TEST_DIR'
+    Invoke-GrassStage 'S08' 'Verify-RTPSVegetationGrid.py' 'Source/RTPS/Private/Grass/RTPSVegetationGridSubsystem.cpp' 'RTPS_VEGETATION_GRID_TEST_DIR'
     $report.stage = 'complete'
     $report.result = 'PASS'
 } catch {

@@ -32,7 +32,15 @@ initial_count = 0
 def write():
     pending = output.with_suffix(".tmp")
     pending.write_text(json.dumps(state, indent=2), encoding="utf-8")
-    pending.replace(output)
+    # Antivirus and indexers can briefly hold the destination open on Windows.
+    for attempt in range(6):
+        try:
+            pending.replace(output)
+            return
+        except PermissionError:
+            if attempt == 5:
+                raise
+            time.sleep(0.025)
 
 
 def finish(passed, why=None):
@@ -83,7 +91,11 @@ def find_ground_contact(world, pawn, positions, collision_counts, velocities):
             # UE exposes the fields through the native BreakHitResult tuple.
             blocking, _, _, _, _, floor, _, normal, _, actor, *_ = hit.to_tuple()
             if blocking and normal.z >= 0.5:
-                gap = abs(point.z - floor.z)
+                signed_gap = point.z - floor.z
+                gap = abs(signed_gap)
+                nearest = state.get("nearest_ground_sample")
+                if nearest is None or gap < abs(nearest["signed_gap_cm"]):
+                    state["nearest_ground_sample"] = {"signed_gap_cm": signed_gap, "surface_normal_z": normal.z}
                 if gap <= 8:
                     return {"particle_position": [point.x, point.y, point.z],
                             "surface_position": [floor.x, floor.y, floor.z], "surface_normal_z": normal.z,
@@ -157,6 +169,7 @@ def tick(_):
                 state["ground_contact"]["seconds_after_f"] = now - pressed
         state["frames"].append({
             "seconds_after_f": now - pressed,
+            "world_delta_seconds": u.GameplayStatics.get_world_delta_seconds(world),
             "alive": len(positions),
             "collided": max(sum(v > 0 for v in counts), sum(v > 0 for v in rest)),
             "falling": sum(v.z < -1 for v in velocities),

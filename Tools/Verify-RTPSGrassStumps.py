@@ -139,6 +139,8 @@ def tick(_):
         records = lines("removals.jsonl")
         report["removal_batches"] = records
         report["removed"] = sum(r["before"] - r["after"] for r in records)
+        if report["removed"] < expected_count and now - second_press < 8.0:
+            return True
         report["max_remove_batch_ms"] = max((r["remove_ms"] for r in records), default=0.0)
         report["total_remove_ms"] = sum(r["remove_ms"] for r in records)
         tick_times = Counter()

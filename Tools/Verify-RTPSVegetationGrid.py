@@ -127,6 +127,9 @@ def tick(_):
             if not records:
                 return True
             cut = records[0]
+            if state["stage"] != "particle_moisture":
+                state["stage"] = "particle_moisture"
+                write()
             if not observe_particles(world, grid, cut):
                 return True
             state["stage"] = "after_cut"
@@ -150,6 +153,8 @@ def tick(_):
 
         state["stage"] = "after_removal"
         after = observations(grid)
+        if any(cell["stumps"] for cell in after.values()) and now - pressed < 8.0:
+            return True
         state["after_removal"] = list(after.values())
         for cell, actual in after.items():
             expected = before[cell]["instances"] - cut_counts[cell]

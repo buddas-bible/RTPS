@@ -17,8 +17,6 @@ import unreal as u
 folder = Path(os.environ["RTPS_GRASS_PIECE_TEST_DIR"])
 source = folder / "cuts.jsonl"
 output = folder / "S05-result.json"
-asset = u.load_asset("/Game/Materials/NS_GrassCutPieces")
-wind = u.load_asset("/Game/Materials/MPC_Wind")
 editor = u.get_editor_subsystem(u.UnrealEditorSubsystem)
 levels = u.get_editor_subsystem(u.LevelEditorSubsystem)
 emitter = "SimpleSpriteBurst"
@@ -43,6 +41,7 @@ def finish(passed, why=None):
     write()
     if levels.is_in_play_in_editor():
         levels.editor_request_end_play()
+    u.EditorPythonScripting.set_keep_python_script_alive(False)
     return False
 
 
@@ -50,6 +49,26 @@ def capture(component):
     options = u.NiagaraSimCacheCreateParameters()
     cache = u.NiagaraSimCacheFunctionLibrary.create_niagara_sim_cache(component)
     return u.NiagaraSimCacheFunctionLibrary.capture_niagara_sim_cache_immediate(cache, options, component)
+
+
+def check_colors(world, pieces, base_colors, tip_colors):
+    components = {component.get_path_name(): component
+                  for component in u.ObjectIterator(u.InstancedStaticMeshComponent)
+                  if component.get_world() == world}
+    palette = {}
+    max_error = 0.0
+    assert len(base_colors) == len(tip_colors) == len(pieces), "missing particle colors"
+    for piece, base, tip in zip(pieces, base_colors, tip_colors):
+        material = components[piece["component"]].get_material(0)
+        if material not in palette:
+            read = (u.MaterialEditingLibrary.get_material_instance_vector_parameter_value
+                    if isinstance(material, u.MaterialInstanceConstant)
+                    else u.MaterialEditingLibrary.get_material_default_vector_parameter_value)
+            palette[material] = [read(material, name) for name in ("Grass Color2", "Grass Color3")]
+        for actual, expected in zip(((base.r, base.g, base.b, base.a), (tip.x, tip.y, tip.z, tip.w)), palette[material]):
+            max_error = max(max_error, math.dist(actual, (expected.r, expected.g, expected.b, expected.a)))
+    state["max_palette_error_rgba"] = max_error
+    assert max_error < 0.00001, "particle colors differ from the source grass palette"
 
 
 def find_ground_contact(world, pawn, positions, collision_counts, velocities):
@@ -116,6 +135,7 @@ def tick(_):
             assert "ground_contact" in state, "no Niagara collision on a ground surface observed"
             state["peak_collided_particles"] = max(frame["collided"] for frame in state["frames"])
             assert state["peak_collided_particles"] == initial_count, "at least one particle missed collision"
+            state["stage"] = "verify_expiry"
             state["expired"] = True
             state["expired_seconds_after_f"] = now - pressed
             state["stage"] = "complete"
@@ -142,6 +162,7 @@ def tick(_):
             "falling": sum(v.z < -1 for v in velocities),
         })
         if initial_count == 0:
+            state["stage"] = "verify_shape"
             initial_count = len(positions)
             cut = json.loads(source.read_text(encoding="utf-8").splitlines()[0])
             state["captured_curves"] = cut["captured"]
@@ -152,7 +173,8 @@ def tick(_):
                 values = cache.read_vector4_attribute(attr, emitter)
                 state[attr] = {"count": len(values), "sample": [values[0].x, values[0].y, values[0].z, values[0].w]
                                if values else None}
-                assert len(values) == initial_count and any(v.x or v.y or v.z for v in values), attr
+                if index < 3:
+                    assert len(values) == initial_count and any(v.x or v.y or v.z for v in values), attr
                 if index < 2:
                     errors = []
                     for value, piece in zip(values, cut["instances"]):
@@ -161,10 +183,14 @@ def tick(_):
                         errors.append(math.dist((value.x, value.y, value.z), expected))
                     state[attr]["max_curve_offset_error_cm"] = max(errors)
                     assert max(errors) < 0.001, f"{attr} does not match the S04 curve"
+            state["stage"] = "verify_color"
             colors = cache.read_color_attribute("Color", emitter)
-            assert len(colors) == initial_count and any(c.g > 0 for c in colors), "missing source color"
+            check_colors(world, cut["instances"], colors,
+                         cache.read_vector4_attribute("DynamicMaterialParameter3", emitter))
             state["base_color_sample_rgba"] = [colors[0].r, colors[0].g, colors[0].b, colors[0].a]
-            state["stage"] = "track_flight"
+            state["stage"] = "verify_landing"
+        if "ground_contact" in state and state["frames"][-1]["collided"] == initial_count:
+            state["stage"] = "verify_expiry"
         write()
         return True
     except Exception:
@@ -174,7 +200,10 @@ def tick(_):
 try:
     write()
     assert not source.exists(), "cuts.jsonl already exists, use a fresh verification directory"
+    asset = u.load_asset("/Game/Materials/NS_GrassCutPieces")
+    wind = u.load_asset("/Game/Materials/MPC_Wind")
     assert asset, "missing NS_GrassCutPieces"
+    assert wind, "missing MPC_Wind"
     u.EditorPythonScripting.set_keep_python_script_alive(True)
     assert levels.load_level("/Game/ThirdPerson/Maps/BezierGrassTest")
     levels.editor_request_begin_play()

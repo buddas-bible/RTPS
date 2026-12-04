@@ -22,6 +22,7 @@ $report = [ordered]@{
     editor_log = $editorLog
     graph = $null
     cases = @()
+    s05 = $null
 }
 $checkedOut = $false
 $editor = $null
@@ -78,6 +79,48 @@ try {
         $report.stage = 'editor_shutdown'
         throw "Editor exited with code $($editor.ExitCode). See Editor.log."
     }
+
+    # Older revisions still support the original wind and cut checks.
+    $s05Script = Join-Path $worktree 'Tools/Verify-RTPSGrassCutPieces.py'
+    $s05Asset = Join-Path $worktree 'Content/Materials/NS_GrassCutPieces.uasset'
+    if ((Test-Path -LiteralPath $s05Script) -or (Test-Path -LiteralPath $s05Asset)) {
+        $report.stage = 's05/editor_startup'
+        $s05Dir = (New-Item -ItemType Directory -Path (Join-Path $run 'S05')).FullName
+        $s05Report = Join-Path $s05Dir 'S05-result.json'
+        $s05Log = Join-Path $s05Dir 'Editor.log'
+        $cuts = Join-Path $s05Dir 'cuts.jsonl'
+        $report.s05 = [ordered]@{ editor_log = $s05Log; runtime_report = $s05Report; cuts = $cuts; observation = $null }
+        Write-Host 'Running S05 grass piece verification'
+        $arguments = @(('"{0}"' -f $project), ('-ExecutePythonScript="{0}"' -f "$PSScriptRoot/Verify-RTPSGrassCutPieces.py"),
+            ('-abslog="{0}"' -f $s05Log), ('-RTPSGrassCutJson="{0}"' -f $cuts),
+            '-unattended', '-NoSplash', '-NoSourceControl', '-NoSound')
+        $previousTestDirectory = $env:RTPS_GRASS_PIECE_TEST_DIR
+        try {
+            $env:RTPS_GRASS_PIECE_TEST_DIR = $s05Dir
+            $editor = Start-Process -FilePath $editorExe -ArgumentList $arguments -WorkingDirectory $worktree -WindowStyle Hidden -PassThru
+        } finally {
+            $env:RTPS_GRASS_PIECE_TEST_DIR = $previousTestDirectory
+        }
+
+        $exited = $editor.WaitForExit($EditorTimeoutSeconds * 1000)
+        if (Test-Path -LiteralPath $s05Report -PathType Leaf) {
+            $s05 = Get-Content -LiteralPath $s05Report -Raw | ConvertFrom-Json
+            $report.s05.observation = $s05
+            $report.stage = "s05/$($s05.stage)"
+            if ($s05.result -eq 'FAIL') { throw $s05.error }
+        }
+        if (!$exited) { throw "S05 editor verification timed out after $EditorTimeoutSeconds seconds." }
+        if ($report.s05.observation.result -ne 'PASS') {
+            throw "S05 editor exited with code $($editor.ExitCode) before verification completed. See S05/Editor.log."
+        }
+        if ($editor.ExitCode -ne 0) {
+            $report.stage = 's05/editor_shutdown'
+            throw "S05 editor exited with code $($editor.ExitCode). See S05/Editor.log."
+        }
+    } else {
+        $report.s05 = @{ result = 'SKIPPED'; reason = 'The selected commit predates the S05 assets and verifier.' }
+    }
+    $report.stage = 'complete'
     $report.result = 'PASS'
 } catch {
     $report.message = $_.Exception.Message

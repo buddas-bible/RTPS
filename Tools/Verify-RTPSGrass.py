@@ -48,9 +48,14 @@ def check_material():
         require(node is not None, f"Missing Grass3 expression: {name}")
         return library.get_inputs_for_material_expression(material, node)
 
-    rotation = inputs("Reroute_6")[0]
+    direction_source = inputs("AppendVector_2")[0]
+    rotation = direction_source
+    if not isinstance(rotation, u.MaterialExpressionCustom):
+        rotation = next(iter(inputs("Reroute_6")), None)
     require(isinstance(rotation, u.MaterialExpressionCustom), "Missing wind rotation in the UV branch")
-    heading = library.get_inputs_for_material_expression(material, rotation)[1]
+    heading = next((node for node in library.get_inputs_for_material_expression(material, rotation)
+                    if isinstance(node, u.MaterialExpressionCollectionParameter)
+                    and str(node.get_editor_property("parameter_name")) == "WindDirection"), None)
     multiply = inputs("MaterialFunctionCall_9")[1]
     require(isinstance(multiply, u.MaterialExpressionMultiply), "Missing wind strength multiply")
     strength = library.get_inputs_for_material_expression(material, multiply)[1]
@@ -59,7 +64,6 @@ def check_material():
         require(expression.get_editor_property("collection") == wind, f"{name} does not read MPC_Wind")
         require(str(expression.get_editor_property("parameter_name")) == name, f"Wrong MPC_Wind input for {name}")
 
-    direction_source = inputs("AppendVector_2")[0]
     direction_link = rotation.get_name() + ".Heading"
     strength_link = multiply.get_name() + ".B -> MakeFloat2.Y"
     if direction_source != rotation:

@@ -12,13 +12,13 @@
 
 namespace
 {
-constexpr double CellSize = 100.0;
+constexpr double VegetationCellSizeCm = 100.0;
 constexpr TCHAR GrassMeshPath[] = TEXT("/Game/ThirdPerson/Maps/_GENERATED/Su/SM_Grass.SM_Grass");
 constexpr TCHAR GrassMaterialPath[] = TEXT("/Game/Materials/M_Grass3.M_Grass3");
 
 FIntPoint CellCoordinates(FVector WorldLocation)
 {
-	return FIntPoint(FMath::FloorToInt(WorldLocation.X / CellSize), FMath::FloorToInt(WorldLocation.Y / CellSize));
+	return FIntPoint(FMath::FloorToInt(WorldLocation.X / VegetationCellSizeCm), FMath::FloorToInt(WorldLocation.Y / VegetationCellSizeCm));
 }
 }
 
@@ -78,8 +78,8 @@ FRTPSVegetationCell URTPSVegetationGridSubsystem::GetCellAtLocation(FVector Worl
 		State.Coordinates = Coordinates;
 		UWorld* World = GetWorld();
 		URTPSGrassStumpSubsystem* Stumps = World->GetSubsystem<URTPSGrassStumpSubsystem>();
-		const FVector2D Min(Coordinates.X * CellSize, Coordinates.Y * CellSize);
-		const FVector2D Max = Min + FVector2D(CellSize, CellSize);
+		const FVector2D Min(Coordinates.X * VegetationCellSizeCm, Coordinates.Y * VegetationCellSizeCm);
+		const FVector2D Max = Min + FVector2D(VegetationCellSizeCm, VegetationCellSizeCm);
 		for (UInstancedStaticMeshComponent* Component : TObjectRange<UInstancedStaticMeshComponent>())
 		{
 			if (!IsValid(Component) || Component->GetWorld() != World || !Component->IsRegistered()
@@ -125,11 +125,12 @@ FRTPSVegetationCell URTPSVegetationGridSubsystem::GetCellAtLocation(FVector Worl
 void URTPSVegetationGridSubsystem::DrawCell(FVector WorldLocation, float Duration)
 {
 	const FRTPSVegetationCell Cell = GetCellAtLocation(WorldLocation);
-	const FVector Center((Cell.Coordinates.X + 0.5) * CellSize, (Cell.Coordinates.Y + 0.5) * CellSize, WorldLocation.Z);
+	const FVector Center((Cell.Coordinates.X + 0.5) * VegetationCellSizeCm,
+		(Cell.Coordinates.Y + 0.5) * VegetationCellSizeCm, WorldLocation.Z);
 	const FColor Color = Cell.InstanceCount > 0
 		? FMath::Lerp(FLinearColor(1, 0.35f, 0), FLinearColor(0, 0.8f, 1), Cell.Moisture).ToFColor(true)
 		: FColor::Silver;
-	DrawDebugBox(GetWorld(), Center, FVector(CellSize * 0.5, CellSize * 0.5, 5), Color, false, Duration);
+	DrawDebugBox(GetWorld(), Center, FVector(VegetationCellSizeCm * 0.5, VegetationCellSizeCm * 0.5, 5), Color, false, Duration);
 	DrawDebugString(GetWorld(), Center + FVector(0, 0, 15),
 		FString::Printf(TEXT("Grass %d  Stumps %d  Moisture %.2f  Fuel %.2f"),
 			Cell.InstanceCount, Cell.StumpCount, Cell.Moisture, Cell.Fuel), nullptr, Color, Duration);

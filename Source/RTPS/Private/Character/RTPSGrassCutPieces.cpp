@@ -1,7 +1,9 @@
 #include "Character/RTPSCharacterPlayer.h"
 
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Kismet/KismetMaterialLibrary.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/MaterialParameterCollection.h"
 #include "NiagaraComponent.h"
 #include "NiagaraDataInterfaceArrayFunctionLibrary.h"
 #include "NiagaraFunctionLibrary.h"
@@ -11,6 +13,21 @@ void ARTPSCharacterPlayer::SpawnGrassCutPieces()
 	if (!GrassCutPiecesEffect || LastGrassCut.IsEmpty() || GetNetMode() == NM_DedicatedServer)
 	{
 		return;
+	}
+
+	UMaterialParameterCollection* MoistureParameters = FindObject<UMaterialParameterCollection>(
+		nullptr, TEXT("/Game/Materials/MPC_GrassInteraction.MPC_GrassInteraction"));
+	static const FName MoistureName(TEXT("Moisture"));
+	static const FName DryTintName(TEXT("DryTint"));
+	float Moisture = 1.0f;
+	FLinearColor Tint = FLinearColor::White;
+	if (MoistureParameters && MoistureParameters->GetParameterId(MoistureName).IsValid()
+		&& MoistureParameters->GetParameterId(DryTintName).IsValid())
+	{
+		Moisture = FMath::Clamp(UKismetMaterialLibrary::GetScalarParameterValue(this, MoistureParameters, MoistureName), 0.0f, 1.0f);
+		const FLinearColor DryTint = UKismetMaterialLibrary::GetVectorParameterValue(this, MoistureParameters, DryTintName);
+		Tint = FMath::Lerp(DryTint, FLinearColor::White, Moisture);
+		Tint.A = 1.0f;
 	}
 
 	TArray<FVector> Roots;
@@ -32,6 +49,8 @@ void ARTPSCharacterPlayer::SpawnGrassCutPieces()
 		FLinearColor TipColor = FLinearColor::Black;
 		Material->GetVectorParameterValue(FMaterialParameterInfo(TEXT("Grass Color2")), BaseColor);
 		Material->GetVectorParameterValue(FMaterialParameterInfo(TEXT("Grass Color3")), TipColor);
+		BaseColor *= Tint;
+		TipColor *= Tint;
 		float Width = 0.0f;
 		Material->GetScalarParameterValue(FMaterialParameterInfo(TEXT("Width")), Width);
 
@@ -40,7 +59,8 @@ void ARTPSCharacterPlayer::SpawnGrassCutPieces()
 		Roots.Add(Root);
 		Midpoints.Emplace(Piece.Tip[1] - Root, Piece.CutT);
 		Endpoints.Emplace(Piece.Tip[2] - Root, 0.0);
-		WidthAxes.Emplace(Across, 0.0);
+		// The fourth channel travels with this particle for its entire lifetime.
+		WidthAxes.Emplace(Across, Moisture);
 		BaseColors.Add(BaseColor);
 		TipColors.Emplace(TipColor.R, TipColor.G, TipColor.B, TipColor.A);
 	}

@@ -3,7 +3,7 @@ param(
     [Parameter(Mandatory)][ValidatePattern('^[0-9a-fA-F]{7,40}$')][string]$Commit,
     [string]$EngineRoot = 'E:/Game/UE_5.8',
     [string]$OutputDirectory = "$env:SystemDrive/RTPS-G",
-    [ValidateRange(30, 3600)][int]$EditorTimeoutSeconds = 480
+    [ValidateRange(30, 3600)][int]$EditorTimeoutSeconds = 900
 )
 
 $ErrorActionPreference = 'Stop'
@@ -24,6 +24,7 @@ $report = [ordered]@{
     cases = @()
     s05 = $null
     s06 = $null
+    s07 = $null
 }
 $checkedOut = $false
 $editor = $null
@@ -31,7 +32,7 @@ $editor = $null
 function Invoke-GrassStage($name, $verifier, $featureFile, $directoryVariable) {
     $key = $name.ToLowerInvariant()
     if (!(Test-Path -LiteralPath (Join-Path $worktree "Tools/$verifier")) -and
-        !(Test-Path -LiteralPath (Join-Path $worktree $featureFile))) {
+        (!$featureFile -or !(Test-Path -LiteralPath (Join-Path $worktree $featureFile)))) {
         $report[$key] = @{ result = 'SKIPPED'; reason = "The selected commit predates $name." }
         return
     }
@@ -137,6 +138,7 @@ try {
 
     Invoke-GrassStage 'S05' 'Verify-RTPSGrassCutPieces.py' 'Content/Materials/NS_GrassCutPieces.uasset' 'RTPS_GRASS_PIECE_TEST_DIR'
     Invoke-GrassStage 'S06' 'Verify-RTPSGrassStumps.py' 'Source/RTPS/Private/Grass/RTPSGrassStumpSubsystem.cpp' 'RTPS_GRASS_STUMP_TEST_DIR'
+    Invoke-GrassStage 'S07' 'Verify-RTPSGrassMoisture.py' $null 'RTPS_GRASS_MOISTURE_TEST_DIR'
     $report.stage = 'complete'
     $report.result = 'PASS'
 } catch {

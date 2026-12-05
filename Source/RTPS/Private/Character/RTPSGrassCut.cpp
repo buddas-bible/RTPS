@@ -128,6 +128,7 @@ int32 ARTPSCharacterPlayer::CaptureGrassCut()
 
 	const FVector Center = GetActorLocation();
 	URTPSGrassStumpSubsystem* Stumps = World->GetSubsystem<URTPSGrassStumpSubsystem>();
+	auto* Grid = World->GetSubsystem<URTPSVegetationGridSubsystem>();
 	const float Radius = UKismetMaterialLibrary::GetScalarParameterValue(this, Interaction, TEXT("CutRadius"));
 	if (Radius <= 0)
 	{
@@ -160,7 +161,8 @@ int32 ARTPSCharacterPlayer::CaptureGrassCut()
 		{
 			FTransform Transform;
 			if (!Component->GetInstanceTransform(Index, Transform, true)
-				|| FVector::DistSquaredXY(Transform.GetLocation(), Center) > FMath::Square(Radius))
+				|| FVector::DistSquaredXY(Transform.GetLocation(), Center) > FMath::Square(Radius)
+				|| Grid->IsBurnt(Transform.GetLocation()))
 			{
 				continue;
 			}
@@ -234,7 +236,7 @@ int32 ARTPSCharacterPlayer::CaptureGrassCut()
 	}
 	if (!LastGrassCut.IsEmpty())
 	{
-		World->GetSubsystem<URTPSVegetationGridSubsystem>()->InvalidateDistribution();
+		Grid->InvalidateDistribution();
 		SpawnGrassCutPieces();
 	}
 	return LastGrassCut.Num();

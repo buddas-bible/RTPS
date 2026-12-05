@@ -31,6 +31,12 @@ struct FRTPSVegetationCell
 
 	UPROPERTY(BlueprintReadOnly, Category = "Vegetation")
 	bool bBurning = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Vegetation")
+	bool bBurnt = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Vegetation")
+	float BurnProgress = 0.0f;
 };
 
 UCLASS()
@@ -58,6 +64,7 @@ public:
 	float GetCellMoisture(FVector WorldLocation, float DefaultMoisture) const;
 	void InvalidateDistribution() { ++DistributionRevision; }
 	static const UMaterialInterface* GetGrassMaterial(const UInstancedStaticMeshComponent& Component);
+	bool IsBurnt(FVector WorldLocation) const;
 
 private:
 	static constexpr double VegetationCellSizeCm = 100.0;
@@ -68,6 +75,7 @@ private:
 		float ConsumedFuel = 0.0f;
 		float FuelPerSecond = 0.0f;
 		double IgnitedAt = 0.0;
+		bool bBurnt = false;
 	};
 
 	TMap<FIntPoint, FCellFire> FireStates;
@@ -75,6 +83,7 @@ private:
 	FTimerHandle FireTimer;
 	double LastFireTick = 0.0;
 	void UpdateFire();
+	void ApplyBurntAppearance(FIntPoint Coordinates);
 
 	struct FCachedCell
 	{

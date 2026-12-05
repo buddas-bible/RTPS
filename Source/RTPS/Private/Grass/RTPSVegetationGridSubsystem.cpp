@@ -122,7 +122,10 @@ FRTPSVegetationCell URTPSVegetationGridSubsystem::GetCellAtLocation(FVector Worl
 	State.Moisture = GetCellMoisture(WorldLocation, DefaultMoisture);
 	if (const FCellFire* Fire = FireStates.Find(Coordinates))
 	{
-		State.Fuel = FMath::Max(State.Fuel - Fire->ConsumedFuel, 0.0f);
+		State.bBurnt = Fire->bBurnt;
+		State.BurnProgress = State.bBurnt ? 1.0f : (State.Fuel > 0.0f
+			? FMath::Clamp(Fire->ConsumedFuel / State.Fuel, 0.0f, 1.0f) : 0.0f);
+		State.Fuel = State.bBurnt ? 0.0f : FMath::Max(State.Fuel - Fire->ConsumedFuel, 0.0f);
 		State.bBurning = BurningCells.Contains(Coordinates);
 	}
 	return State;
@@ -133,12 +136,12 @@ void URTPSVegetationGridSubsystem::DrawCell(FVector WorldLocation, float Duratio
 	const FRTPSVegetationCell Cell = GetCellAtLocation(WorldLocation);
 	const FVector Center((Cell.Coordinates.X + 0.5) * VegetationCellSizeCm,
 		(Cell.Coordinates.Y + 0.5) * VegetationCellSizeCm, WorldLocation.Z);
-	const FColor Color = Cell.bBurning ? FColor::Red : Cell.InstanceCount > 0
+	const FColor Color = Cell.bBurning ? FColor::Red : Cell.bBurnt ? FColor::Black : Cell.InstanceCount > 0
 		? FMath::Lerp(FLinearColor(1, 0.35f, 0), FLinearColor(0, 0.8f, 1), Cell.Moisture).ToFColor(true)
 		: FColor::Silver;
 	DrawDebugBox(GetWorld(), Center, FVector(VegetationCellSizeCm * 0.5, VegetationCellSizeCm * 0.5, 5), Color, false, Duration);
 	DrawDebugString(GetWorld(), Center + FVector(0, 0, 15),
 		FString::Printf(TEXT("Grass %d  Stumps %d  Moisture %.2f  Fuel %.2f%s"),
 			Cell.InstanceCount, Cell.StumpCount, Cell.Moisture, Cell.Fuel,
-			Cell.bBurning ? TEXT("  Burning") : TEXT("")), nullptr, Color, Duration);
+			Cell.bBurning ? TEXT("  Burning") : Cell.bBurnt ? TEXT("  Burnt") : TEXT("")), nullptr, Color, Duration);
 }

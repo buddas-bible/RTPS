@@ -32,6 +32,10 @@ void URTPSVegetationGridSubsystem::Deinitialize()
 {
 	FInstancedStaticMeshDelegates::OnInstanceIndexUpdated.Remove(IndexUpdates);
 	GetWorld()->GetTimerManager().ClearTimer(FireTimer);
+	while (!FireEffects.IsEmpty())
+	{
+		StopFireEffect(FireEffects.CreateConstIterator().Key());
+	}
 	Super::Deinitialize();
 }
 
@@ -101,7 +105,10 @@ FRTPSVegetationCell URTPSVegetationGridSubsystem::GetCellAtLocation(FVector Worl
 				{
 					continue;
 				}
-				++State.InstanceCount;
+				if (State.InstanceCount++ == 0)
+				{
+					Cell.GroundZ = Transform.GetLocation().Z;
+				}
 				const float Remaining = Stumps->GetRemainingFraction(Component, Index);
 				State.StumpCount += Remaining < 1.0f;
 				State.Fuel += Remaining;

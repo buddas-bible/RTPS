@@ -38,6 +38,7 @@ bool URTPSVegetationGridSubsystem::TryIgniteCell(FVector WorldLocation)
 	Fire.FuelPerSecond = Cell.Fuel / VegetationBurnDurationSeconds;
 	Fire.IgnitedAt = Now;
 	BurningCells.Add(Cell.Coordinates);
+	UpdateFireEffect(Cell);
 	FTimerManager& Timers = GetWorld()->GetTimerManager();
 	if (!Timers.IsTimerActive(FireTimer))
 	{
@@ -67,6 +68,7 @@ void URTPSVegetationGridSubsystem::UpdateFire()
 		if (Cell.InstanceCount == 0 || Cell.Fuel <= VegetationMinimumFuel
 			|| Cell.Moisture >= VegetationIgnitionMoistureLimit)
 		{
+			StopFireEffect(Coordinates);
 			if (Cell.InstanceCount > 0 && Cell.Fuel <= VegetationMinimumFuel)
 			{
 				Fire.bBurnt = true;
@@ -81,11 +83,13 @@ void URTPSVegetationGridSubsystem::UpdateFire()
 		Fire.ConsumedFuel += FuelUsed;
 		if (Cell.Fuel - FuelUsed <= VegetationMinimumFuel)
 		{
+			StopFireEffect(Coordinates);
 			Fire.bBurnt = true;
 			ApplyBurntAppearance(Coordinates);
 			It.RemoveCurrent();
 			continue;
 		}
+		UpdateFireEffect(GetCellAtLocation(CellCenter(Coordinates)));
 		if (Now - Fire.IgnitedAt >= VegetationSpreadDelaySeconds)
 		{
 			for (const FIntPoint& Offset : VegetationFireNeighbors)
@@ -108,6 +112,7 @@ void URTPSVegetationGridSubsystem::UpdateFire()
 
 void URTPSVegetationGridSubsystem::ApplyBurntAppearance(FIntPoint Coordinates)
 {
+	SpawnBurntGround(Coordinates);
 	UWorld* World = GetWorld();
 	auto* Stumps = World->GetSubsystem<URTPSGrassStumpSubsystem>();
 	const FVector2D Min(Coordinates.X * VegetationCellSizeCm, Coordinates.Y * VegetationCellSizeCm);

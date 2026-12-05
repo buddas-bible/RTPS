@@ -7,6 +7,7 @@
 #include "RTPSVegetationGridSubsystem.generated.h"
 
 class UMaterialInterface;
+class UNiagaraComponent;
 
 USTRUCT(BlueprintType)
 struct FRTPSVegetationCell
@@ -84,10 +85,17 @@ private:
 	double LastFireTick = 0.0;
 	void UpdateFire();
 	void ApplyBurntAppearance(FIntPoint Coordinates);
+	void UpdateFireEffect(const FRTPSVegetationCell& Cell);
+	void StopFireEffect(FIntPoint Coordinates);
+	void SpawnBurntGround(FIntPoint Coordinates);
+	FVector GetFireVisualLocation(FIntPoint Coordinates) const;
+
+	TMap<FIntPoint, TWeakObjectPtr<UNiagaraComponent>> FireEffects;
 
 	struct FCachedCell
 	{
 		FRTPSVegetationCell State;
+		double GroundZ = 0.0;
 		uint64 Revision = 0;
 	};
 

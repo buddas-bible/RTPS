@@ -58,7 +58,7 @@ UE 5.8.4의 Win64 Development 빌드에서 이전 출력을 지우고 735개 패
 ## 잔디 바람과 절단 검증
 
 ```powershell
-pwsh -NoProfile -File ./Tools/Test-RTPSCommitGrass.ps1 -Commit a17e236
+pwsh -NoProfile -File ./Tools/Test-RTPSCommitGrass.ps1 -Commit de58512
 ```
 
 지정한 커밋을 별도 작업 트리에 체크아웃하고 UE 5.8 에디터 타깃을 빌드합니다. 에디터 Python이 `M_Grass3`의 `MPC_Wind` 배선을 검사한 뒤, `BezierGrassTest`에서 풍향 90°와 세기 0을 순서대로 적용합니다. 각 조건에서 F에 연결된 블루프린트 이벤트를 호출해 절단 마스크, 절단 위치의 버스트, 두 Niagara 시스템의 실제 입자 수를 확인합니다.
@@ -70,6 +70,8 @@ S06이 포함된 커밋은 같은 빌드로 새 세션에서 F를 두 번 입력
 S07이 포함된 커밋은 같은 빌드로 새 세션을 열고 건조(0.0)와 습윤(1.0)의 잔디 셰이더 색을 1픽셀 렌더 타깃으로 비교합니다. F로 자른 Niagara 조각이 해당 수분·팔레트를 상속하고, 월드 수분을 바꾼 뒤에도 먼저 잘린 조각이 절단 시점의 상태를 유지하는지 확인합니다. `s07.observation`에 측정값이 기록되며, 실패 단계는 `s07/dry_shader` 같은 형태로 표시됩니다. S07 이전 커밋의 S07 결과는 `SKIPPED`입니다.
 
 S08이 포함된 커밋은 기본 Unity 설정으로 한 번 빌드한 에디터를 사용합니다. `BezierGrassTest`에서 화면 캡처 없이 F 절단 전, 직후, 밑동 제거 후의 셀별 잔디 수·밑동 수·수분·연료를 비교합니다. Niagara 절단 조각의 수분도 원본 셀과 대조합니다. 결과는 `s08.observation`에 기록되며, 실패 단계는 `s08/after_removal` 같은 형태로 표시됩니다. S08 이전 커밋의 S08 결과는 `SKIPPED`입니다.
+
+S09가 포함된 커밋은 같은 빌드의 에디터에서 렌더러를 끄고 `BezierGrassTest`를 실행합니다. 건조 셀의 발화, 두 단계 인접 전파와 연료 소모를 확인하고, 습윤 셀과 빈 셀은 발화가 차단되는지 검사합니다. 측정값은 `s09.observation`에 기록되며, 실패 단계는 `s09/spread` 같은 형태로 표시됩니다. S09 이전 커밋의 S09 결과는 `SKIPPED`입니다.
 
 결과와 로그는 기본적으로 `C:/RTPS-G/<run_id>/`에 남습니다. `result.json`의 `result`는 `PASS` 또는 `FAIL`이고, 실패한 단계는 `stage`, 상세 원인은 `message`에서 확인할 수 있습니다. 종료 코드는 각각 0과 1입니다. 에디터 세션별 기본 대기 한도는 900초이며 `-EditorTimeoutSeconds`로 조정할 수 있습니다. 실행을 마치면 작업 트리를 정리합니다.
 

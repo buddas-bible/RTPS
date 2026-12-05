@@ -52,6 +52,9 @@ def make_tint_probe():
 
     # Follow the actual base color and subsurface tint branches on M_Grass3.
     branches = [inputs(named(f"NamedRerouteDeclaration_{index}"))[0] for index in (16, 13)]
+    # S10 blends the original moisture-tinted color (A) with the burnt color (B).
+    branches = [inputs(node)[0] if isinstance(node, u.MaterialExpressionLinearInterpolate)
+                else node for node in branches]
     assert all(isinstance(node, u.MaterialExpressionMultiply) for node in branches)
     tint = inputs(branches[0])[1]
     assert tint == inputs(branches[1])[1] and isinstance(tint, u.MaterialExpressionCustom)

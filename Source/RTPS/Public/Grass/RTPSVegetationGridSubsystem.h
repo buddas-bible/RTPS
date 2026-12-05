@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "InstancedStaticMeshDelegates.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "TimerManager.h"
 #include "RTPSVegetationGridSubsystem.generated.h"
 
 class UMaterialInterface;
@@ -27,6 +28,9 @@ struct FRTPSVegetationCell
 	/** Total fuel in blade units. Each intact blade has one unit. */
 	UPROPERTY(BlueprintReadOnly, Category = "Vegetation")
 	float Fuel = 0.0f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Vegetation")
+	bool bBurning = false;
 };
 
 UCLASS()
@@ -47,11 +51,31 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Vegetation")
 	void DrawCell(FVector WorldLocation, float Duration = 2.0f);
 
+	/** Applies an ignition source to the vegetation cell at this location. */
+	UFUNCTION(BlueprintCallable, Category = "Vegetation|Fire")
+	bool TryIgniteCell(FVector WorldLocation);
+
 	float GetCellMoisture(FVector WorldLocation, float DefaultMoisture) const;
 	void InvalidateDistribution() { ++DistributionRevision; }
 	static const UMaterialInterface* GetGrassMaterial(const UInstancedStaticMeshComponent& Component);
 
 private:
+	static constexpr double VegetationCellSizeCm = 100.0;
+	static FIntPoint CellCoordinates(FVector WorldLocation);
+
+	struct FCellFire
+	{
+		float ConsumedFuel = 0.0f;
+		float FuelPerSecond = 0.0f;
+		double IgnitedAt = 0.0;
+	};
+
+	TMap<FIntPoint, FCellFire> FireStates;
+	TSet<FIntPoint> BurningCells;
+	FTimerHandle FireTimer;
+	double LastFireTick = 0.0;
+	void UpdateFire();
+
 	struct FCachedCell
 	{
 		FRTPSVegetationCell State;

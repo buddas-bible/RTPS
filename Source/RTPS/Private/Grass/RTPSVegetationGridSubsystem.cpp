@@ -12,14 +12,13 @@
 
 namespace
 {
-constexpr double VegetationCellSizeCm = 100.0;
 constexpr TCHAR GrassMeshPath[] = TEXT("/Game/ThirdPerson/Maps/_GENERATED/Su/SM_Grass.SM_Grass");
 constexpr TCHAR GrassMaterialPath[] = TEXT("/Game/Materials/M_Grass3.M_Grass3");
+}
 
-FIntPoint CellCoordinates(FVector WorldLocation)
+FIntPoint URTPSVegetationGridSubsystem::CellCoordinates(FVector WorldLocation)
 {
 	return FIntPoint(FMath::FloorToInt(WorldLocation.X / VegetationCellSizeCm), FMath::FloorToInt(WorldLocation.Y / VegetationCellSizeCm));
-}
 }
 
 void URTPSVegetationGridSubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -32,6 +31,7 @@ void URTPSVegetationGridSubsystem::Initialize(FSubsystemCollectionBase& Collecti
 void URTPSVegetationGridSubsystem::Deinitialize()
 {
 	FInstancedStaticMeshDelegates::OnInstanceIndexUpdated.Remove(IndexUpdates);
+	GetWorld()->GetTimerManager().ClearTimer(FireTimer);
 	Super::Deinitialize();
 }
 
@@ -118,8 +118,14 @@ FRTPSVegetationCell URTPSVegetationGridSubsystem::GetCellAtLocation(FVector Worl
 	{
 		DefaultMoisture = FMath::Clamp(UKismetMaterialLibrary::GetScalarParameterValue(this, Collection, TEXT("Moisture")), 0.0f, 1.0f);
 	}
-	Cell.State.Moisture = GetCellMoisture(WorldLocation, DefaultMoisture);
-	return Cell.State;
+	FRTPSVegetationCell State = Cell.State;
+	State.Moisture = GetCellMoisture(WorldLocation, DefaultMoisture);
+	if (const FCellFire* Fire = FireStates.Find(Coordinates))
+	{
+		State.Fuel = FMath::Max(State.Fuel - Fire->ConsumedFuel, 0.0f);
+		State.bBurning = BurningCells.Contains(Coordinates);
+	}
+	return State;
 }
 
 void URTPSVegetationGridSubsystem::DrawCell(FVector WorldLocation, float Duration)
@@ -127,11 +133,12 @@ void URTPSVegetationGridSubsystem::DrawCell(FVector WorldLocation, float Duratio
 	const FRTPSVegetationCell Cell = GetCellAtLocation(WorldLocation);
 	const FVector Center((Cell.Coordinates.X + 0.5) * VegetationCellSizeCm,
 		(Cell.Coordinates.Y + 0.5) * VegetationCellSizeCm, WorldLocation.Z);
-	const FColor Color = Cell.InstanceCount > 0
+	const FColor Color = Cell.bBurning ? FColor::Red : Cell.InstanceCount > 0
 		? FMath::Lerp(FLinearColor(1, 0.35f, 0), FLinearColor(0, 0.8f, 1), Cell.Moisture).ToFColor(true)
 		: FColor::Silver;
 	DrawDebugBox(GetWorld(), Center, FVector(VegetationCellSizeCm * 0.5, VegetationCellSizeCm * 0.5, 5), Color, false, Duration);
 	DrawDebugString(GetWorld(), Center + FVector(0, 0, 15),
-		FString::Printf(TEXT("Grass %d  Stumps %d  Moisture %.2f  Fuel %.2f"),
-			Cell.InstanceCount, Cell.StumpCount, Cell.Moisture, Cell.Fuel), nullptr, Color, Duration);
+		FString::Printf(TEXT("Grass %d  Stumps %d  Moisture %.2f  Fuel %.2f%s"),
+			Cell.InstanceCount, Cell.StumpCount, Cell.Moisture, Cell.Fuel,
+			Cell.bBurning ? TEXT("  Burning") : TEXT("")), nullptr, Color, Duration);
 }

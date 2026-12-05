@@ -3,7 +3,6 @@
 #include "Engine/World.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Grass/RTPSGrassStumpSubsystem.h"
-#include "UObject/UObjectIterator.h"
 
 namespace
 {
@@ -26,8 +25,12 @@ bool URTPSVegetationGridSubsystem::IsBurnt(FVector WorldLocation) const
 
 bool URTPSVegetationGridSubsystem::TryIgniteCell(FVector WorldLocation)
 {
+	if (BurningCells.Contains(CellCoordinates(WorldLocation)) || IsBurnt(WorldLocation))
+	{
+		return false;
+	}
 	const FRTPSVegetationCell Cell = GetCellAtLocation(WorldLocation);
-	if (Cell.bBurning || Cell.bBurnt || Cell.InstanceCount == 0
+	if (Cell.InstanceCount == 0
 		|| Cell.Moisture >= VegetationIgnitionMoistureLimit || Cell.Fuel <= VegetationMinimumFuel)
 	{
 		return false;
@@ -38,7 +41,6 @@ bool URTPSVegetationGridSubsystem::TryIgniteCell(FVector WorldLocation)
 	Fire.FuelFractionPerSecond = Fire.FuelFraction / VegetationBurnDurationSeconds;
 	Fire.IgnitedAt = Now;
 	BurningCells.Add(Cell.Coordinates);
-	UpdateFireEffect(Cell);
 	FTimerManager& Timers = GetWorld()->GetTimerManager();
 	if (!Timers.IsTimerActive(FireTimer))
 	{
@@ -90,7 +92,6 @@ void URTPSVegetationGridSubsystem::UpdateFire()
 			It.RemoveCurrent();
 			continue;
 		}
-		UpdateFireEffect(GetCellAtLocation(CellCenter(Coordinates)));
 		if (Now - Fire.IgnitedAt >= VegetationSpreadDelaySeconds)
 		{
 			for (const FIntPoint& Offset : VegetationFireNeighbors)
@@ -105,6 +106,7 @@ void URTPSVegetationGridSubsystem::UpdateFire()
 	{
 		TryIgniteCell(CellCenter(Coordinates));
 	}
+	UpdateVisibleFireEffects();
 	if (BurningCells.IsEmpty())
 	{
 		GetWorld()->GetTimerManager().ClearTimer(FireTimer);
@@ -118,7 +120,7 @@ void URTPSVegetationGridSubsystem::ApplyBurntAppearance(FIntPoint Coordinates)
 	auto* Stumps = World->GetSubsystem<URTPSGrassStumpSubsystem>();
 	const FVector2D Min(Coordinates.X * VegetationCellSizeCm, Coordinates.Y * VegetationCellSizeCm);
 	const FVector2D Max = Min + FVector2D(VegetationCellSizeCm, VegetationCellSizeCm);
-	for (UInstancedStaticMeshComponent* Component : TObjectRange<UInstancedStaticMeshComponent>())
+	for (UInstancedStaticMeshComponent* Component : QueryGrassComponents(FBox2D(Min, Max)))
 	{
 		if (!IsValid(Component) || Component->GetWorld() != World || !Component->IsRegistered()
 			|| !GetGrassMaterial(*Component))
@@ -139,22 +141,7 @@ void URTPSVegetationGridSubsystem::ApplyBurntAppearance(FIntPoint Coordinates)
 			{
 				continue;
 			}
-			if (Component->NumCustomDataFloats <= VegetationBurntChannel)
-			{
-				const int32 OldStride = Component->NumCustomDataFloats;
-				const TArray<float> OldData = Component->PerInstanceSMCustomData;
-				Component->SetNumCustomDataFloats(VegetationBurntChannel + 1);
-				for (int32 Instance = 0; OldStride > 0 && Instance < Component->GetInstanceCount(); ++Instance)
-				{
-					Component->SetCustomData(Instance, MakeArrayView(OldData.GetData() + Instance * OldStride, OldStride));
-				}
-			}
-			if (!Stumps->Contains(Component, Index) && Component->GetInstanceTransform(Index, Transform))
-			{
-				Transform.SetScale3D(Transform.GetScale3D() * 0.35);
-				Component->UpdateInstanceTransform(Index, Transform, false, false, true);
-			}
-			Component->SetCustomDataValue(Index, VegetationBurntChannel, 1.0f, false);
+			MarkBurntInstance(*Component, Index, Stumps->Contains(Component, Index));
 			bChanged = true;
 		}
 		if (bChanged)
@@ -162,4 +149,29 @@ void URTPSVegetationGridSubsystem::ApplyBurntAppearance(FIntPoint Coordinates)
 			Component->MarkRenderStateDirty();
 		}
 	}
+}
+
+void URTPSVegetationGridSubsystem::MarkBurntInstance(UInstancedStaticMeshComponent& Component, int32 Index, bool bStump)
+{
+	if (Component.NumCustomDataFloats <= VegetationBurntChannel)
+	{
+		const int32 OldStride = Component.NumCustomDataFloats;
+		const TArray<float> OldData = Component.PerInstanceSMCustomData;
+		Component.SetNumCustomDataFloats(VegetationBurntChannel + 1);
+		for (int32 Instance = 0; OldStride > 0 && Instance < Component.GetInstanceCount(); ++Instance)
+		{
+			Component.SetCustomData(Instance, MakeArrayView(OldData.GetData() + Instance * OldStride, OldStride));
+		}
+	}
+	if (Component.PerInstanceSMCustomData[Index * Component.NumCustomDataFloats + VegetationBurntChannel] == 1.0f)
+	{
+		return;
+	}
+	FTransform Transform;
+	if (!bStump && Component.GetInstanceTransform(Index, Transform))
+	{
+		Transform.SetScale3D(Transform.GetScale3D() * 0.35);
+		Component.UpdateInstanceTransform(Index, Transform, false, false, true);
+	}
+	Component.SetCustomDataValue(Index, VegetationBurntChannel, 1.0f, false);
 }

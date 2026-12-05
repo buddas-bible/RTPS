@@ -32,8 +32,12 @@ void ARTPSCharacterPlayer::SpawnGrassCutPieces()
 	TArray<FVector4> WidthAxes;
 	TArray<FLinearColor> BaseColors;
 	TArray<FVector4> TipColors;
-	for (const FRTPSGrassCutPiece& Piece : LastGrassCut)
+	constexpr int32 MaxRenderedCutPieces = 1024;
+	const int32 RenderedCount = FMath::Min(LastGrassCut.Num(), MaxRenderedCutPieces);
+	for (int32 Index = 0; Index < RenderedCount; ++Index)
 	{
+		const int32 SourceIndex = static_cast<int64>(Index) * LastGrassCut.Num() / RenderedCount;
+		const FRTPSGrassCutPiece& Piece = LastGrassCut[SourceIndex];
 		const UInstancedStaticMeshComponent* Source = Piece.Component.Get();
 		const UMaterialInterface* Material = Source ? Source->GetMaterial(0) : nullptr;
 		if (!Material)

@@ -16,7 +16,7 @@ public:
 	void Deinitialize() override;
 	bool Contains(UInstancedStaticMeshComponent* Component, int32 Index);
 	float GetRemainingFraction(UInstancedStaticMeshComponent* Component, int32 Index);
-	void Track(UInstancedStaticMeshComponent* Component, int32 Index, float RemainingFraction);
+	void Track(UInstancedStaticMeshComponent* Component, int32 Index, float RemainingFraction, double CutTime);
 
 private:
 	struct FStump

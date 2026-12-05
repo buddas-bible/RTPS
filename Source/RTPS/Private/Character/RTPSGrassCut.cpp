@@ -14,7 +14,6 @@
 #include "Misc/FileHelper.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
 #include "Serialization/JsonSerializer.h"
-#include "UObject/UObjectIterator.h"
 
 namespace
 {
@@ -142,7 +141,10 @@ int32 ARTPSCharacterPlayer::CaptureGrassCut()
 	int32 DuplicateCount = 0;
 	double MaxJoinError = 0.0;
 	double MaxCurveError = 0.0;
-	for (UInstancedStaticMeshComponent* Component : TObjectRange<UInstancedStaticMeshComponent>())
+	const FBox2D CutBounds(FVector2D(Center) - FVector2D(Radius), FVector2D(Center) + FVector2D(Radius));
+	const double CutTime = World->GetTimeSeconds();
+	TMap<FIntPoint, FRTPSVegetationCell> CutCells;
+	for (UInstancedStaticMeshComponent* Component : Grid->QueryGrassComponents(CutBounds))
 	{
 		if (!IsValid(Component) || Component->GetWorld() != World || !Component->IsRegistered())
 		{
@@ -177,9 +179,15 @@ int32 ARTPSCharacterPlayer::CaptureGrassCut()
 			{
 				continue;
 			}
-			const FRTPSVegetationCell Cell = Grid->GetCellAtLocation(Transform.GetLocation());
-			const float FuelFraction = 1.0f - Cell.BurnProgress;
-			Stumps->Track(Component, Index, static_cast<float>(CutT));
+			const FIntPoint CellKey = Grid->CellCoordinates(Transform.GetLocation());
+			const FRTPSVegetationCell* Cell = CutCells.Find(CellKey);
+			if (!Cell)
+			{
+				Cell = &CutCells.Add(CellKey, Grid->GetCellAtLocation(Transform.GetLocation()));
+			}
+			const float FuelFraction = 1.0f - Cell->BurnProgress;
+			Stumps->Track(Component, Index, static_cast<float>(CutT), CutTime);
+			Grid->RememberCut(Transform.GetLocation(), static_cast<float>(CutT));
 
 			FGrassQuadratic Stump;
 			FGrassQuadratic Tip;
@@ -189,9 +197,9 @@ int32 ARTPSCharacterPlayer::CaptureGrassCut()
 			Piece.InstanceIndex = Index;
 			Piece.SourceTransform = Transform;
 			Piece.CutT = CutT;
-			Piece.Moisture = Cell.Moisture;
+			Piece.Moisture = Cell->Moisture;
 			Piece.Fuel = static_cast<float>(1.0 - CutT) * FuelFraction;
-			Piece.bIgnited = Cell.bBurning && Piece.Fuel > 0.0f;
+			Piece.bIgnited = Cell->bBurning && Piece.Fuel > 0.0f;
 			Piece.Stump[0] = Stump.P0;
 			Piece.Stump[1] = Stump.P1;
 			Piece.Stump[2] = Stump.P2;

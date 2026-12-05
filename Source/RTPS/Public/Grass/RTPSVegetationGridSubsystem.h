@@ -72,10 +72,13 @@ public:
 	void InvalidateDistribution() { ++DistributionRevision; }
 	static const UMaterialInterface* GetGrassMaterial(const UInstancedStaticMeshComponent& Component);
 	bool IsBurnt(FVector WorldLocation) const;
+	TArray<UInstancedStaticMeshComponent*> QueryGrassComponents(const FBox2D& Region);
+	void RememberCut(FVector Root, float RemainingFraction);
+	static FIntPoint CellCoordinates(FVector WorldLocation);
 
 private:
 	static constexpr double VegetationCellSizeCm = 100.0;
-	static FIntPoint CellCoordinates(FVector WorldLocation);
+	static FIntPoint ChunkCoordinates(FVector2D Location);
 
 	struct FCellFire
 	{
@@ -91,7 +94,9 @@ private:
 	double LastFireTick = 0.0;
 	void UpdateFire();
 	void ApplyBurntAppearance(FIntPoint Coordinates);
+	void MarkBurntInstance(UInstancedStaticMeshComponent& Component, int32 Index, bool bStump);
 	void UpdateFireEffect(const FRTPSVegetationCell& Cell);
+	void UpdateVisibleFireEffects();
 	void StopFireEffect(FIntPoint Coordinates);
 	void SpawnBurntGround(FIntPoint Coordinates);
 	FVector GetFireVisualLocation(FIntPoint Coordinates) const;
@@ -109,6 +114,23 @@ private:
 	TMap<FIntPoint, float> MoistureOverrides;
 	uint64 DistributionRevision = 1;
 	FDelegateHandle IndexUpdates;
+	FDelegateHandle LevelAdded;
+	FDelegateHandle LevelRemoved;
+	FTimerHandle RestoreTimer;
+	bool bSpatialIndexDirty = true;
+	TMap<FIntPoint, TArray<TWeakObjectPtr<UInstancedStaticMeshComponent>>> GrassChunks;
+	TSet<TWeakObjectPtr<UInstancedStaticMeshComponent>> PendingRestore;
+
+	struct FCutRoot
+	{
+		double CutTime;
+		float RemainingFraction;
+	};
+	TMap<FIntPoint, TMap<FIntVector, FCutRoot>> CutChunks;
+	void RestoreGeneratedGrass();
+	void QueueGrassRestore(UInstancedStaticMeshComponent* Component);
+	void OnLevelAdded(ULevel* Level, UWorld* World);
+	void OnLevelRemoved(ULevel* Level, UWorld* World);
 
 	void OnIndexUpdated(UInstancedStaticMeshComponent* Component,
 		TArrayView<const FInstancedStaticMeshDelegates::FInstanceIndexUpdateData> Updates);

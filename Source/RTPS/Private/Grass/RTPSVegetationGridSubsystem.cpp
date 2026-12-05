@@ -8,7 +8,6 @@
 #include "Kismet/KismetMaterialLibrary.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialParameterCollection.h"
-#include "UObject/UObjectIterator.h"
 
 namespace
 {
@@ -26,12 +25,17 @@ void URTPSVegetationGridSubsystem::Initialize(FSubsystemCollectionBase& Collecti
 	Super::Initialize(Collection);
 	IndexUpdates = FInstancedStaticMeshDelegates::OnInstanceIndexUpdated.AddUObject(
 		this, &URTPSVegetationGridSubsystem::OnIndexUpdated);
+	LevelAdded = FWorldDelegates::LevelAddedToWorld.AddUObject(this, &URTPSVegetationGridSubsystem::OnLevelAdded);
+	LevelRemoved = FWorldDelegates::LevelRemovedFromWorld.AddUObject(this, &URTPSVegetationGridSubsystem::OnLevelRemoved);
 }
 
 void URTPSVegetationGridSubsystem::Deinitialize()
 {
 	FInstancedStaticMeshDelegates::OnInstanceIndexUpdated.Remove(IndexUpdates);
+	FWorldDelegates::LevelAddedToWorld.Remove(LevelAdded);
+	FWorldDelegates::LevelRemovedFromWorld.Remove(LevelRemoved);
 	GetWorld()->GetTimerManager().ClearTimer(FireTimer);
+	GetWorld()->GetTimerManager().ClearTimer(RestoreTimer);
 	while (!FireEffects.IsEmpty())
 	{
 		StopFireEffect(FireEffects.CreateConstIterator().Key());
@@ -54,10 +58,19 @@ const UMaterialInterface* URTPSVegetationGridSubsystem::GetGrassMaterial(const U
 void URTPSVegetationGridSubsystem::OnIndexUpdated(UInstancedStaticMeshComponent* Component,
 	TArrayView<const FInstancedStaticMeshDelegates::FInstanceIndexUpdateData> Updates)
 {
-	if (!Cells.IsEmpty() && Component->GetWorld() == GetWorld()
-		&& !Updates.IsEmpty() && GetGrassMaterial(*Component))
+	if (Component->GetWorld() != GetWorld() || Updates.IsEmpty() || !GetGrassMaterial(*Component))
 	{
-		InvalidateDistribution();
+		return;
+	}
+	using EUpdate = FInstancedStaticMeshDelegates::EInstanceIndexUpdateType;
+	InvalidateDistribution();
+	for (const auto& Update : Updates)
+	{
+		if (Update.Type == EUpdate::Added)
+		{
+			bSpatialIndexDirty = true;
+			QueueGrassRestore(Component);
+		}
 	}
 }
 
@@ -84,7 +97,7 @@ FRTPSVegetationCell URTPSVegetationGridSubsystem::GetCellAtLocation(FVector Worl
 		URTPSGrassStumpSubsystem* Stumps = World->GetSubsystem<URTPSGrassStumpSubsystem>();
 		const FVector2D Min(Coordinates.X * VegetationCellSizeCm, Coordinates.Y * VegetationCellSizeCm);
 		const FVector2D Max = Min + FVector2D(VegetationCellSizeCm, VegetationCellSizeCm);
-		for (UInstancedStaticMeshComponent* Component : TObjectRange<UInstancedStaticMeshComponent>())
+		for (UInstancedStaticMeshComponent* Component : QueryGrassComponents(FBox2D(Min, Max)))
 		{
 			if (!IsValid(Component) || Component->GetWorld() != World || !Component->IsRegistered()
 				|| !GetGrassMaterial(*Component))

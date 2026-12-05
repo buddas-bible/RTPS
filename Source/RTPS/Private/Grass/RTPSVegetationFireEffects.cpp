@@ -1,6 +1,7 @@
 #include "Grass/RTPSVegetationGridSubsystem.h"
 
 #include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetMaterialLibrary.h"
 #include "Materials/MaterialInterface.h"
@@ -8,6 +9,48 @@
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
+
+void URTPSVegetationGridSubsystem::UpdateVisibleFireEffects()
+{
+	const APlayerController* Player = GetWorld()->GetFirstPlayerController();
+	if (!Player || GetWorld()->GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+	constexpr int32 MaxVisibleFireEffects = 24;
+	constexpr double FireVisualRangeCm = 3500.0;
+	const FVector Eye = Player->GetFocalLocation();
+	TArray<FIntPoint> Visible;
+	for (const FIntPoint Coordinates : BurningCells)
+	{
+		if (FVector::DistSquaredXY(Eye, GetFireVisualLocation(Coordinates)) <= FMath::Square(FireVisualRangeCm))
+		{
+			Visible.Add(Coordinates);
+		}
+	}
+	if (Visible.Num() > MaxVisibleFireEffects)
+	{
+		Visible.Sort([&](FIntPoint A, FIntPoint B)
+		{
+			return FVector::DistSquaredXY(Eye, GetFireVisualLocation(A))
+				< FVector::DistSquaredXY(Eye, GetFireVisualLocation(B));
+		});
+		Visible.SetNum(MaxVisibleFireEffects, EAllowShrinking::No);
+	}
+	TArray<FIntPoint> Existing;
+	FireEffects.GenerateKeyArray(Existing);
+	for (const FIntPoint Coordinates : Existing)
+	{
+		if (!Visible.Contains(Coordinates))
+		{
+			StopFireEffect(Coordinates);
+		}
+	}
+	for (const FIntPoint Coordinates : Visible)
+	{
+		UpdateFireEffect(GetCellAtLocation(GetFireVisualLocation(Coordinates)));
+	}
+}
 
 FVector URTPSVegetationGridSubsystem::GetFireVisualLocation(FIntPoint Coordinates) const
 {

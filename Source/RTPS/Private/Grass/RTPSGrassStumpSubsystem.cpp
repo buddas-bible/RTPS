@@ -67,7 +67,7 @@ float URTPSGrassStumpSubsystem::GetRemainingFraction(UInstancedStaticMeshCompone
 		? Stump->RemainingFraction : 1.0f;
 }
 
-void URTPSGrassStumpSubsystem::Track(UInstancedStaticMeshComponent* Component, int32 Index, float RemainingFraction)
+void URTPSGrassStumpSubsystem::Track(UInstancedStaticMeshComponent* Component, int32 Index, float RemainingFraction, double CutTime)
 {
 	FTransform Original;
 	if (!Component->GetInstanceTransform(Index, Original))
@@ -76,7 +76,7 @@ void URTPSGrassStumpSubsystem::Track(UInstancedStaticMeshComponent* Component, i
 	}
 	FComponentStumps& Batch = Pending.FindOrAdd(Component);
 	Batch.InstanceCount = Component->GetInstanceCount();
-	Batch.Stumps.Add(Index, {Original, Original, GetWorld()->GetTimeSeconds(), RemainingFraction});
+	Batch.Stumps.Add(Index, {Original, Original, CutTime, RemainingFraction});
 	if (!GetWorld()->GetTimerManager().IsTimerActive(Timer))
 	{
 		GetWorld()->GetTimerManager().SetTimer(Timer, this, &URTPSGrassStumpSubsystem::UpdateStumps, UpdateInterval, true);
@@ -128,6 +128,9 @@ void URTPSGrassStumpSubsystem::UpdateStumps()
 		if (!Expired.IsEmpty())
 		{
 			Expired.Sort(TGreater<int32>());
+			// Keep one unusually large group from monopolizing a single frame.
+			constexpr int32 MaxStumpsPerBatch = 2048;
+			Expired.SetNum(FMath::Min(Expired.Num(), MaxStumpsPerBatch), EAllowShrinking::No);
 			const int32 Before = Batch.InstanceCount;
 			const double Start = FPlatformTime::Seconds();
 			bool bUsedSwap;

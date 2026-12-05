@@ -29,6 +29,7 @@ $report = [ordered]@{
     s09 = $null
     s10 = $null
     s11 = $null
+    s12 = $null
 }
 $checkedOut = $false
 $editor = $null
@@ -154,6 +155,7 @@ try {
     Invoke-GrassStage 'S09' 'Verify-RTPSVegetationFire.py' 'Source/RTPS/Private/Grass/RTPSVegetationFire.cpp' 'RTPS_VEGETATION_FIRE_TEST_DIR'
     Invoke-GrassStage 'S10' 'Verify-RTPSBurntVegetation.py' $null 'RTPS_BURNT_VEGETATION_TEST_DIR'
     Invoke-GrassStage 'S11' 'Verify-RTPSVegetationFireEffects.py' 'Content/Materials/VegetationFire/NS_VegetationFire.uasset' 'RTPS_FIRE_EFFECT_TEST_DIR'
+    Invoke-GrassStage 'S12' 'Verify-RTPSBurningGrassCuts.py' $null 'RTPS_BURNING_CUT_TEST_DIR'
     $report.stage = 'complete'
     $report.result = 'PASS'
 } catch {

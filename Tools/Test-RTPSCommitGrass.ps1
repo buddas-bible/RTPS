@@ -27,6 +27,7 @@ $report = [ordered]@{
     s07 = $null
     s08 = $null
     s09 = $null
+    s10 = $null
 }
 $checkedOut = $false
 $editor = $null
@@ -51,7 +52,7 @@ function Invoke-GrassStage($name, $verifier, $featureFile, $directoryVariable) {
     $arguments = @(('"{0}"' -f $project), ('-ExecutePythonScript="{0}"' -f (Join-Path $PSScriptRoot $verifier)),
         ('-abslog="{0}"' -f $log),
         '-unattended', '-NoSplash', '-NoSourceControl', '-NoSound', '-benchmark', '-fps=60')
-    if ($key -eq 's09') {
+    if ($key -in 's09', 's10') {
         $arguments += '-NullRHI'
     } else {
         $record.cuts = $cuts
@@ -150,6 +151,7 @@ try {
     Invoke-GrassStage 'S07' 'Verify-RTPSGrassMoisture.py' $null 'RTPS_GRASS_MOISTURE_TEST_DIR'
     Invoke-GrassStage 'S08' 'Verify-RTPSVegetationGrid.py' 'Source/RTPS/Private/Grass/RTPSVegetationGridSubsystem.cpp' 'RTPS_VEGETATION_GRID_TEST_DIR'
     Invoke-GrassStage 'S09' 'Verify-RTPSVegetationFire.py' 'Source/RTPS/Private/Grass/RTPSVegetationFire.cpp' 'RTPS_VEGETATION_FIRE_TEST_DIR'
+    Invoke-GrassStage 'S10' 'Verify-RTPSBurntVegetation.py' $null 'RTPS_BURNT_VEGETATION_TEST_DIR'
     $report.stage = 'complete'
     $report.result = 'PASS'
 } catch {

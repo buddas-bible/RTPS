@@ -28,6 +28,7 @@ $report = [ordered]@{
     s08 = $null
     s09 = $null
     s10 = $null
+    s11 = $null
 }
 $checkedOut = $false
 $editor = $null
@@ -54,7 +55,7 @@ function Invoke-GrassStage($name, $verifier, $featureFile, $directoryVariable) {
         '-unattended', '-NoSplash', '-NoSourceControl', '-NoSound', '-benchmark', '-fps=60')
     if ($key -in 's09', 's10') {
         $arguments += '-NullRHI'
-    } else {
+    } elseif ($key -ne 's11') {
         $record.cuts = $cuts
         $arguments += '-RTPSGrassCutJson="{0}"' -f $cuts
     }
@@ -152,6 +153,7 @@ try {
     Invoke-GrassStage 'S08' 'Verify-RTPSVegetationGrid.py' 'Source/RTPS/Private/Grass/RTPSVegetationGridSubsystem.cpp' 'RTPS_VEGETATION_GRID_TEST_DIR'
     Invoke-GrassStage 'S09' 'Verify-RTPSVegetationFire.py' 'Source/RTPS/Private/Grass/RTPSVegetationFire.cpp' 'RTPS_VEGETATION_FIRE_TEST_DIR'
     Invoke-GrassStage 'S10' 'Verify-RTPSBurntVegetation.py' $null 'RTPS_BURNT_VEGETATION_TEST_DIR'
+    Invoke-GrassStage 'S11' 'Verify-RTPSVegetationFireEffects.py' 'Content/Materials/VegetationFire/NS_VegetationFire.uasset' 'RTPS_FIRE_EFFECT_TEST_DIR'
     $report.stage = 'complete'
     $report.result = 'PASS'
 } catch {

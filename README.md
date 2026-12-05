@@ -58,7 +58,7 @@ UE 5.8.4의 Win64 Development 빌드에서 이전 출력을 지우고 735개 패
 ## 잔디 바람과 절단 검증
 
 ```powershell
-pwsh -NoProfile -File ./Tools/Test-RTPSCommitGrass.ps1 -Commit eddd134
+pwsh -NoProfile -File ./Tools/Test-RTPSCommitGrass.ps1 -Commit 1b46d5f
 ```
 
 지정한 커밋을 별도 작업 트리에 체크아웃하고 UE 5.8 에디터 타깃을 빌드합니다. 에디터 Python이 `M_Grass3`의 `MPC_Wind` 배선을 검사한 뒤, `BezierGrassTest`에서 풍향 90°와 세기 0을 순서대로 적용합니다. 각 조건에서 F에 연결된 블루프린트 이벤트를 호출해 절단 마스크, 절단 위치의 버스트, 두 Niagara 시스템의 실제 입자 수를 확인합니다.
@@ -74,6 +74,8 @@ S08이 포함된 커밋은 기본 Unity 설정으로 한 번 빌드한 에디터
 S09가 포함된 커밋은 같은 빌드의 에디터에서 렌더러를 끄고 `BezierGrassTest`를 실행합니다. 건조 셀의 발화, 두 단계 인접 전파와 연료 소모를 확인하고, 습윤 셀과 빈 셀은 발화가 차단되는지 검사합니다. 측정값은 `s09.observation`에 기록되며, 실패 단계는 `s09/spread` 같은 형태로 표시됩니다. S09 이전 커밋의 S09 결과는 `SKIPPED`입니다.
 
 S10이 포함된 커밋은 같은 빌드로 렌더러를 끈 `BezierGrassTest` 세션을 열어 연료 소진, 연소 종료, 재발화 차단을 확인합니다. 탄 잔디의 색은 `M_Grass3`의 머티리얼 연결과 인스턴스의 탄 상태 값으로 검사하고, 형태는 인스턴스 스케일을 비교합니다. 측정값은 `s10.observation`에 기록되며, 실패 단계는 `s10/burnt_appearance`나 `s10/reignition` 같은 형태로 표시됩니다. S10 이전 커밋의 S10 결과는 `SKIPPED`입니다.
+
+S11이 포함된 커밋은 같은 빌드로 렌더러를 켠 `BezierGrassTest` 세션을 엽니다. 화면 캡처 없이 Niagara의 불꽃·연기·불씨 입자 수와 속도를 읽고, 연료가 줄면서 불꽃 입자 수가 감소하는지 확인합니다. 풍향을 90° 돌리거나 세기를 0으로 바꿨을 때 불꽃과 연기가 반응하는지, 연소 종료 후 파티클이 사라지고 탄 잔디와 지면 자국이 남는지도 검사합니다. 측정값은 `s11.observation`에 기록되며, 실패 단계는 `s11/particles_and_wind`나 `s11/burnout` 같은 형태로 표시됩니다. S11 이전 커밋의 S11 결과는 `SKIPPED`입니다.
 
 결과와 로그는 기본적으로 `C:/RTPS-G/<run_id>/`에 남습니다. `result.json`의 `result`는 `PASS` 또는 `FAIL`이고, 실패한 단계는 `stage`, 상세 원인은 `message`에서 확인할 수 있습니다. 종료 코드는 각각 0과 1입니다. 에디터 세션별 기본 대기 한도는 900초이며 `-EditorTimeoutSeconds`로 조정할 수 있습니다. 실행을 마치면 작업 트리를 정리합니다.
 

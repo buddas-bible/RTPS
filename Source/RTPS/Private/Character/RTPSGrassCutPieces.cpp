@@ -2,7 +2,6 @@
 
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/World.h"
-#include "Grass/RTPSVegetationGridSubsystem.h"
 #include "Kismet/KismetMaterialLibrary.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialParameterCollection.h"
@@ -19,18 +18,13 @@ void ARTPSCharacterPlayer::SpawnGrassCutPieces()
 
 	UMaterialParameterCollection* MoistureParameters = FindObject<UMaterialParameterCollection>(
 		nullptr, TEXT("/Game/Materials/MPC_GrassInteraction.MPC_GrassInteraction"));
-	static const FName MoistureName(TEXT("Moisture"));
 	static const FName DryTintName(TEXT("DryTint"));
-	float DefaultMoisture = 1.0f;
 	FLinearColor DryTint = FLinearColor::White;
-	if (MoistureParameters && MoistureParameters->GetParameterId(MoistureName).IsValid()
-		&& MoistureParameters->GetParameterId(DryTintName).IsValid())
+	if (MoistureParameters && MoistureParameters->GetParameterId(DryTintName).IsValid())
 	{
-		DefaultMoisture = FMath::Clamp(UKismetMaterialLibrary::GetScalarParameterValue(this, MoistureParameters, MoistureName), 0.0f, 1.0f);
 		DryTint = UKismetMaterialLibrary::GetVectorParameterValue(this, MoistureParameters, DryTintName);
 		DryTint.A = 1.0f;
 	}
-	const URTPSVegetationGridSubsystem* Grid = GetWorld()->GetSubsystem<URTPSVegetationGridSubsystem>();
 
 	TArray<FVector> Roots;
 	TArray<FVector4> Midpoints;
@@ -51,7 +45,7 @@ void ARTPSCharacterPlayer::SpawnGrassCutPieces()
 		FLinearColor TipColor = FLinearColor::Black;
 		Material->GetVectorParameterValue(FMaterialParameterInfo(TEXT("Grass Color2")), BaseColor);
 		Material->GetVectorParameterValue(FMaterialParameterInfo(TEXT("Grass Color3")), TipColor);
-		const float Moisture = Grid->GetCellMoisture(Piece.SourceTransform.GetLocation(), DefaultMoisture);
+		const float Moisture = Piece.Moisture;
 		const FLinearColor Tint = FMath::Lerp(DryTint, FLinearColor::White, Moisture);
 		BaseColor *= Tint;
 		TipColor *= Tint;
@@ -62,7 +56,8 @@ void ARTPSCharacterPlayer::SpawnGrassCutPieces()
 		const FVector Across = Piece.SourceTransform.TransformVector(FVector::RightVector * Width);
 		Roots.Add(Root);
 		Midpoints.Emplace(Piece.Tip[1] - Root, Piece.CutT);
-		Endpoints.Emplace(Piece.Tip[2] - Root, 0.0);
+		// The endpoint's fourth channel carries fuel. Positive values inherit active fire.
+		Endpoints.Emplace(Piece.Tip[2] - Root, Piece.bIgnited ? Piece.Fuel : -Piece.Fuel);
 		// The fourth channel travels with this particle for its entire lifetime.
 		WidthAxes.Emplace(Across, Moisture);
 		BaseColors.Add(BaseColor);

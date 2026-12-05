@@ -112,6 +112,10 @@ FRTPSVegetationCell URTPSVegetationGridSubsystem::GetCellAtLocation(FVector Worl
 				const float Remaining = Stumps->GetRemainingFraction(Component, Index);
 				State.StumpCount += Remaining < 1.0f;
 				State.Fuel += Remaining;
+				if (Remaining < 1.0f)
+				{
+					State.StumpFuel += Remaining;
+				}
 			}
 		}
 		Cell.State = State;
@@ -130,10 +134,12 @@ FRTPSVegetationCell URTPSVegetationGridSubsystem::GetCellAtLocation(FVector Worl
 	if (const FCellFire* Fire = FireStates.Find(Coordinates))
 	{
 		State.bBurnt = Fire->bBurnt;
-		State.BurnProgress = State.bBurnt ? 1.0f : (State.Fuel > 0.0f
-			? FMath::Clamp(Fire->ConsumedFuel / State.Fuel, 0.0f, 1.0f) : 0.0f);
-		State.Fuel = State.bBurnt ? 0.0f : FMath::Max(State.Fuel - Fire->ConsumedFuel, 0.0f);
+		const float FuelFraction = State.bBurnt ? 0.0f : Fire->FuelFraction;
+		State.BurnProgress = 1.0f - FuelFraction;
+		State.Fuel *= FuelFraction;
+		State.StumpFuel *= FuelFraction;
 		State.bBurning = BurningCells.Contains(Coordinates);
+		State.bStumpsBurning = State.bBurning && State.StumpFuel > 0.0f;
 	}
 	return State;
 }

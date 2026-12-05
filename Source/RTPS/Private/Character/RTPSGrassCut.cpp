@@ -177,6 +177,8 @@ int32 ARTPSCharacterPlayer::CaptureGrassCut()
 			{
 				continue;
 			}
+			const FRTPSVegetationCell Cell = Grid->GetCellAtLocation(Transform.GetLocation());
+			const float FuelFraction = 1.0f - Cell.BurnProgress;
 			Stumps->Track(Component, Index, static_cast<float>(CutT));
 
 			FGrassQuadratic Stump;
@@ -187,6 +189,9 @@ int32 ARTPSCharacterPlayer::CaptureGrassCut()
 			Piece.InstanceIndex = Index;
 			Piece.SourceTransform = Transform;
 			Piece.CutT = CutT;
+			Piece.Moisture = Cell.Moisture;
+			Piece.Fuel = static_cast<float>(1.0 - CutT) * FuelFraction;
+			Piece.bIgnited = Cell.bBurning && Piece.Fuel > 0.0f;
 			Piece.Stump[0] = Stump.P0;
 			Piece.Stump[1] = Stump.P1;
 			Piece.Stump[2] = Stump.P2;
@@ -211,6 +216,10 @@ int32 ARTPSCharacterPlayer::CaptureGrassCut()
 			const FRotator Rotation = Transform.Rotator();
 			Record->SetField(TEXT("rotation_pitch_yaw_roll"), JsonVector(FVector(Rotation.Pitch, Rotation.Yaw, Rotation.Roll)));
 			Record->SetNumberField(TEXT("cut_t"), CutT);
+			Record->SetNumberField(TEXT("moisture"), Piece.Moisture);
+			Record->SetNumberField(TEXT("piece_fuel"), Piece.Fuel);
+			Record->SetNumberField(TEXT("stump_fuel"), static_cast<float>(CutT) * FuelFraction);
+			Record->SetBoolField(TEXT("piece_ignited"), Piece.bIgnited);
 			Record->SetArrayField(TEXT("stump"), JsonCurve(Stump));
 			Record->SetArrayField(TEXT("tip"), JsonCurve(Tip));
 			Records.Add(MakeShared<FJsonValueObject>(Record));

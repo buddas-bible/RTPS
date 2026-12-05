@@ -35,7 +35,7 @@ bool URTPSVegetationGridSubsystem::TryIgniteCell(FVector WorldLocation)
 
 	const double Now = GetWorld()->GetTimeSeconds();
 	FCellFire& Fire = FireStates.FindOrAdd(Cell.Coordinates);
-	Fire.FuelPerSecond = Cell.Fuel / VegetationBurnDurationSeconds;
+	Fire.FuelFractionPerSecond = Fire.FuelFraction / VegetationBurnDurationSeconds;
 	Fire.IgnitedAt = Now;
 	BurningCells.Add(Cell.Coordinates);
 	UpdateFireEffect(Cell);
@@ -79,9 +79,10 @@ void URTPSVegetationGridSubsystem::UpdateFire()
 		}
 
 		const float BurnSeconds = static_cast<float>(Now - FMath::Max(PreviousTick, Fire.IgnitedAt));
-		const float FuelUsed = FMath::Min(Cell.Fuel, Fire.FuelPerSecond * BurnSeconds);
-		Fire.ConsumedFuel += FuelUsed;
-		if (Cell.Fuel - FuelUsed <= VegetationMinimumFuel)
+		// Cutting and stump removal change the volume, but not how much of it has burned.
+		const float PreviousFraction = Fire.FuelFraction;
+		Fire.FuelFraction = FMath::Max(PreviousFraction - Fire.FuelFractionPerSecond * BurnSeconds, 0.0f);
+		if (PreviousFraction <= 0.0f || Cell.Fuel * (Fire.FuelFraction / PreviousFraction) <= VegetationMinimumFuel)
 		{
 			StopFireEffect(Coordinates);
 			Fire.bBurnt = true;

@@ -20,6 +20,9 @@ struct FRTPSGrassCutPiece
 	int32 InstanceIndex = INDEX_NONE;
 	FTransform SourceTransform;
 	double CutT = 0.0;
+	float Moisture = 1.0f;
+	float Fuel = 0.0f;
+	bool bIgnited = false;
 	TStaticArray<FVector, 3> Stump;
 	TStaticArray<FVector, 3> Tip;
 };

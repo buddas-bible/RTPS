@@ -31,6 +31,12 @@ struct FRTPSVegetationCell
 	float Fuel = 0.0f;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Vegetation")
+	float StumpFuel = 0.0f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Vegetation")
+	bool bStumpsBurning = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Vegetation")
 	bool bBurning = false;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Vegetation")
@@ -73,8 +79,8 @@ private:
 
 	struct FCellFire
 	{
-		float ConsumedFuel = 0.0f;
-		float FuelPerSecond = 0.0f;
+		float FuelFraction = 1.0f;
+		float FuelFractionPerSecond = 0.0f;
 		double IgnitedAt = 0.0;
 		bool bBurnt = false;
 	};

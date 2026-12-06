@@ -58,7 +58,7 @@ UE 5.8.4의 Win64 Development 빌드에서 이전 출력을 지우고 735개 패
 ## 잔디 바람과 절단 검증
 
 ```powershell
-pwsh -NoProfile -File ./Tools/Test-RTPSCommitGrass.ps1 -Commit 7b6fa62
+pwsh -NoProfile -File ./Tools/Test-RTPSCommitGrass.ps1 -Commit f0278d4
 ```
 
 지정한 커밋을 별도 작업 트리에 체크아웃하고 UE 5.8 에디터 타깃을 빌드합니다. 에디터 Python이 `M_Grass3`의 `MPC_Wind` 배선을 검사한 뒤, `BezierGrassTest`에서 풍향 90°와 세기 0을 순서대로 적용합니다. 각 조건에서 F에 연결된 블루프린트 이벤트를 호출해 절단 마스크, 절단 위치의 버스트, 두 Niagara 시스템의 실제 입자 수를 확인합니다.
@@ -78,6 +78,10 @@ S10이 포함된 커밋은 같은 빌드로 렌더러를 끈 `BezierGrassTest` �
 S11이 포함된 커밋은 같은 빌드로 렌더러를 켠 `BezierGrassTest` 세션을 엽니다. 화면 캡처 없이 Niagara의 불꽃·연기·불씨 입자 수와 속도를 읽고, 연료가 줄면서 불꽃 입자 수가 감소하는지 확인합니다. 풍향을 90° 돌리거나 세기를 0으로 바꿨을 때 불꽃과 연기가 반응하는지, 연소 종료 후 파티클이 사라지고 탄 잔디와 지면 자국이 남는지도 검사합니다. 측정값은 `s11.observation`에 기록되며, 실패 단계는 `s11/particles_and_wind`나 `s11/burnout` 같은 형태로 표시됩니다. S11 이전 커밋의 S11 결과는 `SKIPPED`입니다.
 
 S12가 포함된 커밋은 같은 빌드의 `BezierGrassTest`에서 화면 캡처 없이 F 절단을 실행합니다. 절단 후 남은 밑동을 발화시키고, 연소 중 잘린 Niagara 조각이 원본 셀의 수분·연료·발화 상태를 이어받는지 확인합니다. 같은 범위를 다시 잘랐을 때 조각이 중복 생성되지 않는지와 연소 중인 셀에 대한 중복 발화 요청이 차단되는지도 검사합니다. 측정값은 `s12.observation`에 기록되며, 실패 단계는 `s12/hot_cut`이나 `s12/repeat_cut` 같은 형태로 표시됩니다. S12 이전 커밋의 S12 결과는 `SKIPPED`입니다.
+
+S13이 포함된 커밋은 빌드된 S12 기준 작업 트리(`7b6fa62`, 기본값 `C:/R12`)를 재사용합니다. 기준 빌드를 다른 곳에 두었다면 `-S12BaselineWorktree`에 경로를 지정합니다. 기준 빌드는 깨끗한 작업 트리여야 하며 대상과 같은 UE 설치로 빌드해야 합니다. 통합 스크립트는 대상 커밋만 한 번 빌드합니다.
+
+S13은 화면 캡처 없이 두 빌드에서 같은 BezierGrassTest 대량 절단·화재 부하를 순차 실행해 CPU/GPU 시간을 비교합니다. 대상 빌드에서는 플레이어 이동과 실제 PCG 정리·그래프 재생성 후 절단·연소·수분 상태도 확인합니다. 최종 `result.json`의 `s13`에 비교값을 기록하며, 원본 CSV와 런타임 JSON은 실행 폴더의 `S13-Before`, `S13-After`에 보관합니다. 기준 실행에서 활성 화재 Niagara가 한 번도 관측되지 않으면 `S13-Before-Retry`에 한 번 더 기록합니다. 실패 단계는 `s13/baseline_preflight`, `s13-after/pcg_regeneration` 같은 형식입니다. PASS는 부하 및 상태 검증 결과이며, CPU/GPU 증감은 측정값으로 보고합니다. S13 이전 커밋의 S13 결과는 `SKIPPED`입니다.
 
 결과와 로그는 기본적으로 `C:/RTPS-G/<run_id>/`에 남습니다. `result.json`의 `result`는 `PASS` 또는 `FAIL`이고, 실패한 단계는 `stage`, 상세 원인은 `message`에서 확인할 수 있습니다. 종료 코드는 각각 0과 1입니다. 에디터 세션별 기본 대기 한도는 900초이며 `-EditorTimeoutSeconds`로 조정할 수 있습니다. 실행을 마치면 작업 트리를 정리합니다.
 

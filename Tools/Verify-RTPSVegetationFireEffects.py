@@ -56,7 +56,9 @@ def fire_effects(world):
 
 
 def decals(world):
-    return [obj for obj in components(world, u.DecalComponent) if obj.get_decal_material() == ground]
+    return [obj for obj in components(world, u.DecalComponent)
+            if isinstance(material := obj.get_decal_material(), u.MaterialInstanceDynamic)
+            and material.get_editor_property("parent") == ground]
 
 
 def measure(effect):
@@ -146,17 +148,18 @@ def tick(_):
         assert report["wind_samples"][0]["intensity"] > report["wind_samples"][-1]["intensity"] > 0
         assert (report["wind_samples"][-1]["emitters"]["Flame"]["count"]
                 < report["wind_samples"][0]["emitters"]["Flame"]["count"]), "Flame count did not decline"
-        decal, = decals(world)
-        assert cell_key(decal.get_world_location()) == cell_key(seed), "Scorch is outside the burnt cell"
+        scorch = decals(world)
+        assert scorch and any(abs(obj.get_world_location().x - seed.x) <= 400.0
+                              and abs(obj.get_world_location().y - seed.y) <= 400.0 for obj in scorch)
         component, index, initial_scale = sample
         ratio = scale_length(component, index) / initial_scale
         stride = component.get_editor_property("num_custom_data_floats")
         channel = component.get_editor_property("per_instance_sm_custom_data")[stride * index + 2]
         assert math.isclose(ratio, 0.35, abs_tol=0.001) and channel == 1
         grid.set_cell_moisture(seed, 0.0)
-        assert not grid.try_ignite_cell(seed) and not fire_effects(world) and decals(world) == [decal]
+        assert not grid.try_ignite_cell(seed) and not fire_effects(world) and decals(world) == scorch
         report["burnout"] = {"fuel": cell.fuel, "progress": cell.burn_progress, "burning": cell.burning,
-                             "burnt": cell.burnt, "scorch_count": 1, "grass_scale_ratio": ratio,
+                             "burnt": cell.burnt, "scorch_count": len(scorch), "grass_scale_ratio": ratio,
                              "grass_burnt_channel": channel, "reignited": False}
         report["stage"] = "complete"
         return finish(True)

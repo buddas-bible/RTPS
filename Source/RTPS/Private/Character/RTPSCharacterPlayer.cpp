@@ -16,6 +16,8 @@
 #include "Controller/RTPSCommonPlayerController.h"
 #include "Controller/RTPSPlayerController.h"
 #include "Engine/Engine.h"
+#include "Grass/RTPSVegetationGridSubsystem.h"
+#include "Kismet/GameplayStatics.h"
 #include "InputCoreTypes.h"
 #include "State/RTPSPlayerState.h"
 #include "UI/NameTag.h"
@@ -30,6 +32,12 @@ void ARTPSCharacterPlayer::PawnClientRestart()
 	if (InputComponent && GrassCutInputComponent.Get() != InputComponent)
 	{
 		InputComponent->BindKey(EKeys::F, IE_Pressed, this, &ARTPSCharacterPlayer::CaptureGrassCutInput).bConsumeInput = false;
+#if WITH_EDITOR
+		if (UGameplayStatics::GetCurrentLevelName(this) == TEXT("BezierGrassTest"))
+		{
+			InputComponent->BindKey(EKeys::G, IE_Pressed, this, &ARTPSCharacterPlayer::IgniteTestGrass);
+		}
+#endif
 		GrassCutInputComponent = InputComponent;
 	}
 }
@@ -38,6 +46,28 @@ void ARTPSCharacterPlayer::CaptureGrassCutInput()
 {
 	CaptureGrassCut();
 }
+
+#if WITH_EDITOR
+void ARTPSCharacterPlayer::IgniteTestGrass()
+{
+	auto* Grid = GetWorld()->GetSubsystem<URTPSVegetationGridSubsystem>();
+	const FVector Location = GetActorLocation();
+	const FRTPSVegetationCell Cell = Grid->GetCellAtLocation(Location);
+	if (Cell.InstanceCount > 0 && !Cell.bBurning && !Cell.bBurnt)
+	{
+		FTimerManager& Timers = GetWorld()->GetTimerManager();
+		if (!Timers.IsTimerActive(TestGrassIgnitionTimer))
+		{
+			Timers.SetTimer(TestGrassIgnitionTimer, FTimerDelegate::CreateWeakLambda(this, [this, Location]()
+			{
+				auto* Vegetation = GetWorld()->GetSubsystem<URTPSVegetationGridSubsystem>();
+				Vegetation->SetCellMoisture(Location, 0.15f);
+				Vegetation->TryIgniteCell(Location);
+			}), 0.75f, false);
+		}
+	}
+}
+#endif
 
 // --- Construction ---
 

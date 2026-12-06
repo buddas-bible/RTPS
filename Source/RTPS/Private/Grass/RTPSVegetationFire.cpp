@@ -7,7 +7,8 @@
 namespace
 {
 constexpr float VegetationFireUpdateSeconds = 0.25f;
-constexpr float VegetationSpreadDelaySeconds = 1.0f;
+constexpr float VegetationSpreadDelaySeconds = 2.75f;
+constexpr float VegetationWindDelaySeconds = 0.5f;
 constexpr float VegetationBurnDurationSeconds = 4.0f;
 constexpr float VegetationIgnitionMoistureLimit = 0.6f;
 constexpr float VegetationMinimumFuel = 0.0001f;
@@ -25,6 +26,11 @@ bool URTPSVegetationGridSubsystem::IsBurnt(FVector WorldLocation) const
 
 bool URTPSVegetationGridSubsystem::TryIgniteCell(FVector WorldLocation)
 {
+	return TryIgniteCell(WorldLocation, {});
+}
+
+bool URTPSVegetationGridSubsystem::TryIgniteCell(FVector WorldLocation, TOptional<FIntPoint> SpreadFrom)
+{
 	if (BurningCells.Contains(CellCoordinates(WorldLocation)) || IsBurnt(WorldLocation))
 	{
 		return false;
@@ -40,6 +46,7 @@ bool URTPSVegetationGridSubsystem::TryIgniteCell(FVector WorldLocation)
 	FCellFire& Fire = FireStates.FindOrAdd(Cell.Coordinates);
 	Fire.FuelFractionPerSecond = Fire.FuelFraction / VegetationBurnDurationSeconds;
 	Fire.IgnitedAt = Now;
+	Fire.SpreadFrom = SpreadFrom;
 	BurningCells.Add(Cell.Coordinates);
 	FTimerManager& Timers = GetWorld()->GetTimerManager();
 	if (!Timers.IsTimerActive(FireTimer))
@@ -55,7 +62,8 @@ void URTPSVegetationGridSubsystem::UpdateFire()
 	const double Now = GetWorld()->GetTimeSeconds();
 	const double PreviousTick = LastFireTick;
 	LastFireTick = Now;
-	TSet<FIntPoint> SpreadTargets;
+	const FVector Wind = GetFireWind().GetClampedToMaxSize(1.0);
+	TMap<FIntPoint, FIntPoint> SpreadTargets;
 	const auto CellCenter = [](FIntPoint Coordinates)
 	{
 		return FVector((Coordinates.X + 0.5) * VegetationCellSizeCm,
@@ -92,20 +100,33 @@ void URTPSVegetationGridSubsystem::UpdateFire()
 			It.RemoveCurrent();
 			continue;
 		}
-		if (Now - Fire.IgnitedAt >= VegetationSpreadDelaySeconds)
+		// A child may burn, but cannot start the next hop while its source is still burning.
+		if (Fire.SpreadFrom.IsSet() && BurningCells.Contains(Fire.SpreadFrom.GetValue()))
 		{
-			for (const FIntPoint& Offset : VegetationFireNeighbors)
+			continue;
+		}
+		for (const FIntPoint& Offset : VegetationFireNeighbors)
+		{
+			const double Alignment = Wind.X * Offset.X + Wind.Y * Offset.Y;
+			const double SpreadDelay = VegetationSpreadDelaySeconds - VegetationWindDelaySeconds * Alignment;
+			if (Now - Fire.IgnitedAt >= SpreadDelay)
 			{
-				SpreadTargets.Add(Coordinates + Offset);
+				const FIntPoint Target = Coordinates + Offset;
+				const FIntPoint* Existing = SpreadTargets.Find(Target);
+				if (!Existing || Fire.IgnitedAt < FireStates.FindChecked(*Existing).IgnitedAt)
+				{
+					SpreadTargets.Add(Target, Coordinates);
+				}
 			}
 		}
 	}
 
 	// Start new fires after the current update so they cannot spread again on this tick.
-	for (const FIntPoint& Coordinates : SpreadTargets)
+	for (const TPair<FIntPoint, FIntPoint>& Spread : SpreadTargets)
 	{
-		TryIgniteCell(CellCenter(Coordinates));
+		TryIgniteCell(CellCenter(Spread.Key), Spread.Value);
 	}
+	UpdateBurntGroundMasks();
 	UpdateVisibleFireEffects();
 	if (BurningCells.IsEmpty())
 	{
@@ -115,7 +136,6 @@ void URTPSVegetationGridSubsystem::UpdateFire()
 
 void URTPSVegetationGridSubsystem::ApplyBurntAppearance(FIntPoint Coordinates)
 {
-	SpawnBurntGround(Coordinates);
 	UWorld* World = GetWorld();
 	auto* Stumps = World->GetSubsystem<URTPSGrassStumpSubsystem>();
 	const FVector2D Min(Coordinates.X * VegetationCellSizeCm, Coordinates.Y * VegetationCellSizeCm);
@@ -142,6 +162,7 @@ void URTPSVegetationGridSubsystem::ApplyBurntAppearance(FIntPoint Coordinates)
 				continue;
 			}
 			MarkBurntInstance(*Component, Index, Stumps->Contains(Component, Index));
+			StampBurntGround(Transform.GetLocation());
 			bChanged = true;
 		}
 		if (bChanged)

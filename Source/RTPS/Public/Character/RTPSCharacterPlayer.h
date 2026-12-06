@@ -55,6 +55,10 @@ protected:
 	TObjectPtr<UNiagaraSystem> GrassCutPiecesEffect;
 	void SpawnGrassCutPieces();
 	void CaptureGrassCutInput();
+#if WITH_EDITOR
+	void IgniteTestGrass();
+	FTimerHandle TestGrassIgnitionTimer;
+#endif
 #pragma region Actor lifecycle
 	void BeginPlay() override;
 	void OnPlayerStateChanged(APlayerState* NewPlayerState, APlayerState* OldPlayerState) override;

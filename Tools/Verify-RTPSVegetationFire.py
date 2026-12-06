@@ -105,7 +105,7 @@ def tick(_):
         report["samples"].append({"seconds": elapsed, "cells": cells})
         for name in ("wet_neighbor", "dry_behind_wet", "empty"):
             assert not cells[name]["burning"] and cells[name]["fuel"] == report["before"][name]["fuel"], name
-        if elapsed < 7.0:
+        if elapsed < 11.5:
             return True
         ignitions = {}
         for name in ("dry_neighbor", "dry_second_hop"):
@@ -113,8 +113,8 @@ def tick(_):
             assert samples, f"{name} never ignited"
             ignitions[name] = samples[0]
         report["spread_observed_seconds"] = ignitions
-        assert 0.9 <= ignitions["dry_neighbor"] < ignitions["dry_second_hop"]
-        assert ignitions["dry_second_hop"] - ignitions["dry_neighbor"] >= 0.7
+        assert 1.45 <= ignitions["dry_neighbor"] < ignitions["dry_second_hop"]
+        assert ignitions["dry_second_hop"] - ignitions["dry_neighbor"] >= 1.3
         report["stage"] = "fuel_consumption"
         for name in ("seed", "dry_neighbor", "dry_second_hop"):
             fuel = [report["before"][name]["fuel"]] + [sample["cells"][name]["fuel"] for sample in report["samples"]]

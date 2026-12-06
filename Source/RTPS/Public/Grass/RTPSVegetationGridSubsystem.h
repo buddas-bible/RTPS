@@ -6,7 +6,9 @@
 #include "TimerManager.h"
 #include "RTPSVegetationGridSubsystem.generated.h"
 
+class UDecalComponent;
 class UMaterialInterface;
+class UTexture2D;
 class UNiagaraComponent;
 
 USTRUCT(BlueprintType)
@@ -85,6 +87,7 @@ private:
 		float FuelFraction = 1.0f;
 		float FuelFractionPerSecond = 0.0f;
 		double IgnitedAt = 0.0;
+		TOptional<FIntPoint> SpreadFrom;
 		bool bBurnt = false;
 	};
 
@@ -92,16 +95,32 @@ private:
 	TSet<FIntPoint> BurningCells;
 	FTimerHandle FireTimer;
 	double LastFireTick = 0.0;
+	bool TryIgniteCell(FVector WorldLocation, TOptional<FIntPoint> SpreadFrom);
 	void UpdateFire();
 	void ApplyBurntAppearance(FIntPoint Coordinates);
 	void MarkBurntInstance(UInstancedStaticMeshComponent& Component, int32 Index, bool bStump);
 	void UpdateFireEffect(const FRTPSVegetationCell& Cell);
 	void UpdateVisibleFireEffects();
+	void UpdateDistantFireEffects(TSet<FIntPoint> DistantCells, const FVector& Eye);
 	void StopFireEffect(FIntPoint Coordinates);
-	void SpawnBurntGround(FIntPoint Coordinates);
+	void StampBurntGround(FVector Root);
+	void UpdateBurntGroundMasks();
+
+	struct FBurntGroundTile
+	{
+		TArray<FColor> Pixels;
+		TWeakObjectPtr<UTexture2D> Texture;
+		TWeakObjectPtr<UDecalComponent> Decal;
+		double MinZ = TNumericLimits<double>::Max();
+		double MaxZ = TNumericLimits<double>::Lowest();
+	};
+	TMap<FIntPoint, FBurntGroundTile> BurntGroundTiles;
+	TSet<FIntPoint> DirtyBurntGroundTiles;
 	FVector GetFireVisualLocation(FIntPoint Coordinates) const;
+	FVector GetFireWind() const;
 
 	TMap<FIntPoint, TWeakObjectPtr<UNiagaraComponent>> FireEffects;
+	TMap<FIntPoint, TWeakObjectPtr<UNiagaraComponent>> DistantFireEffects;
 
 	struct FCachedCell
 	{

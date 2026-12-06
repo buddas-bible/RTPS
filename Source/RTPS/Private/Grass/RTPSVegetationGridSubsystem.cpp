@@ -1,6 +1,7 @@
 #include "Grass/RTPSVegetationGridSubsystem.h"
 
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Components/DecalComponent.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -40,6 +41,16 @@ void URTPSVegetationGridSubsystem::Deinitialize()
 	{
 		StopFireEffect(FireEffects.CreateConstIterator().Key());
 	}
+	UpdateDistantFireEffects({}, FVector::ZeroVector);
+	for (auto& Entry : BurntGroundTiles)
+	{
+		if (UDecalComponent* Decal = Entry.Value.Decal.Get())
+		{
+			Decal->DestroyComponent();
+		}
+	}
+	BurntGroundTiles.Reset();
+	DirtyBurntGroundTiles.Reset();
 	Super::Deinitialize();
 }
 

@@ -9,6 +9,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialParameterCollection.h"
+#include "Misc/App.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
@@ -26,13 +27,31 @@ FIntPoint BurntTileAt(FVector2D XY)
 {
 	return FIntPoint(FMath::FloorToInt(XY.X / BurntTileSize), FMath::FloorToInt(XY.Y / BurntTileSize));
 }
-UNiagaraComponent* SpawnVegetationFire(UWorld* World, const FVector& Location)
-{
-	auto* System = LoadObject<UNiagaraSystem>(
-		nullptr, TEXT("/Game/Materials/VegetationFire/NS_VegetationFire.NS_VegetationFire"));
-	return System ? UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, System,
-		Location, FRotator::ZeroRotator, FVector::OneVector, false, false, ENCPoolMethod::None, false) : nullptr;
 }
+
+void URTPSVegetationGridSubsystem::OnWorldBeginPlay(UWorld& InWorld)
+{
+	Super::OnWorldBeginPlay(InWorld);
+	if (!FApp::CanEverRender() || InWorld.IsNetMode(NM_DedicatedServer))
+	{
+		return;
+	}
+
+	VegetationFireSystem = LoadObject<UNiagaraSystem>(nullptr,
+		TEXT("/Game/Materials/VegetationFire/NS_VegetationFire.NS_VegetationFire"));
+#if WITH_EDITOR
+	// Finish on-demand compilation before the first burning cell starts its lifetime.
+	if (VegetationFireSystem && VegetationFireSystem->HasOutstandingCompilationRequests(true))
+	{
+		VegetationFireSystem->WaitForCompilationComplete(true, false);
+	}
+#endif
+}
+
+UNiagaraComponent* URTPSVegetationGridSubsystem::SpawnVegetationFire(const FVector& Location) const
+{
+	return VegetationFireSystem ? UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), VegetationFireSystem,
+		Location, FRotator::ZeroRotator, FVector::OneVector, false, false, ENCPoolMethod::None, false) : nullptr;
 }
 
 void URTPSVegetationGridSubsystem::UpdateVisibleFireEffects()
@@ -158,7 +177,7 @@ void URTPSVegetationGridSubsystem::UpdateDistantFireEffects(TSet<FIntPoint> Dist
 		UNiagaraComponent* Effect = DistantFireEffects.FindRef(Group.Key).Get();
 		if (!Effect)
 		{
-			Effect = SpawnVegetationFire(GetWorld(), Group.Location);
+			Effect = SpawnVegetationFire(Group.Location);
 			if (!Effect)
 			{
 				continue;
@@ -194,7 +213,7 @@ void URTPSVegetationGridSubsystem::UpdateFireEffect(const FRTPSVegetationCell& C
 	UNiagaraComponent* Effect = FireEffects.FindRef(Cell.Coordinates).Get();
 	if (!Effect)
 	{
-		Effect = SpawnVegetationFire(World, GetFireVisualLocation(Cell.Coordinates));
+		Effect = SpawnVegetationFire(GetFireVisualLocation(Cell.Coordinates));
 		if (!Effect)
 		{
 			return;

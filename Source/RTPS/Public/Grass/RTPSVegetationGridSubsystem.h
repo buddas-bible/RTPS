@@ -10,6 +10,7 @@ class UDecalComponent;
 class UMaterialInterface;
 class UTexture2D;
 class UNiagaraComponent;
+class UNiagaraSystem;
 
 USTRUCT(BlueprintType)
 struct FRTPSVegetationCell
@@ -56,6 +57,7 @@ class URTPSVegetationGridSubsystem : public UWorldSubsystem
 public:
 	void Initialize(FSubsystemCollectionBase& Collection) override;
 	void Deinitialize() override;
+	void OnWorldBeginPlay(UWorld& InWorld) override;
 
 	UFUNCTION(BlueprintCallable, Category = "Vegetation")
 	FRTPSVegetationCell GetCellAtLocation(FVector WorldLocation);
@@ -99,6 +101,10 @@ private:
 	void UpdateFire();
 	void ApplyBurntAppearance(FIntPoint Coordinates);
 	void MarkBurntInstance(UInstancedStaticMeshComponent& Component, int32 Index, bool bStump);
+	UPROPERTY(Transient)
+	TObjectPtr<UNiagaraSystem> VegetationFireSystem;
+
+	UNiagaraComponent* SpawnVegetationFire(const FVector& Location) const;
 	void UpdateFireEffect(const FRTPSVegetationCell& Cell);
 	void UpdateVisibleFireEffects();
 	void UpdateDistantFireEffects(TSet<FIntPoint> DistantCells, const FVector& Eye);

@@ -42,7 +42,8 @@ def observe(grid):
     for name, location in locations.items():
         state = grid.get_cell_at_location(location)
         cells[name] = {"xy": [state.coordinates.x, state.coordinates.y], "instances": state.instance_count,
-                       "fuel": state.fuel, "moisture": state.moisture, "burning": state.burning}
+                       "fuel": state.fuel, "moisture": state.moisture, "burning": state.burning,
+                       "burnt": state.burnt}
     return cells
 
 
@@ -89,8 +90,8 @@ def tick(_):
             report["stage"] = "ignition"
             prepare(grid, pawn.get_actor_location())
             report["ignition"] = {name: grid.try_ignite_cell(locations[name])
-                                  for name in ("wet_neighbor", "empty", "seed")}
-            assert report["ignition"] == {"wet_neighbor": False, "empty": False, "seed": True}
+                                  for name in ("empty", "seed")}
+            assert report["ignition"] == {"empty": False, "seed": True}
             report["after_ignition"] = observe(grid)
             assert [name for name, s in report["after_ignition"].items() if s["burning"]] == ["seed"]
             ignited_at = now
@@ -103,7 +104,7 @@ def tick(_):
         last_sample_at = elapsed
         cells = observe(grid)
         report["samples"].append({"seconds": elapsed, "cells": cells})
-        for name in ("wet_neighbor", "dry_behind_wet", "empty"):
+        for name in ("dry_behind_wet", "empty"):
             assert not cells[name]["burning"] and cells[name]["fuel"] == report["before"][name]["fuel"], name
         if elapsed < 11.5:
             return True
@@ -121,6 +122,9 @@ def tick(_):
             assert all(next_value <= current for current, next_value in zip(fuel, fuel[1:]))
             assert any(0 < value < fuel[0] for value in fuel), "No sample of partial fuel consumption"
             assert not cells[name]["burning"] and fuel[-1] <= 0.0001, (name, cells[name])
+        assert any(sample["cells"]["wet_neighbor"]["burning"] for sample in report["samples"])
+        assert cells["wet_neighbor"]["burnt"] and not cells["wet_neighbor"]["burning"]
+        assert cells["wet_neighbor"]["instances"] == report["before"]["wet_neighbor"]["instances"]
         report["after"] = cells
         report["stage"] = "complete"
         return finish(True)

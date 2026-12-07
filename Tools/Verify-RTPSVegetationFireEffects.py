@@ -46,13 +46,9 @@ def components(world, cls):
     return [obj for obj in u.ObjectIterator(cls) if obj.get_world() == world]
 
 
-def scale_length(component, index):
-    scale = component.get_instance_transform(index, True).scale3d
-    return math.hypot(scale.x, scale.y, scale.z)
-
-
-def fire_effects(world):
-    return [obj for obj in components(world, u.NiagaraComponent) if obj.get_asset() == fire and obj.is_active()]
+def fire_effects(world, location):
+    return [obj for obj in components(world, u.NiagaraComponent) if obj.get_asset() == fire and obj.is_active()
+            and cell_key(obj.get_world_location()) == cell_key(location)]
 
 
 def decals(world):
@@ -78,7 +74,7 @@ def measure(effect):
 
 
 def tick(_):
-    global ready_at, ignited_at, case_index, wind_applied_at, seed, neighbor, grid, sample
+    global ready_at, ignited_at, case_index, wind_applied_at, seed, grid
     try:
         assert time.monotonic() < deadline, "Timed out waiting for fire visuals"
         world = editor.get_game_world()
@@ -97,16 +93,10 @@ def tick(_):
             pos = pawn.get_actor_location()
             x, y = cell_key(pos)
             seed = u.Vector((x + 0.5) * 100, (y + 0.5) * 100, pos.z)
-            neighbor = seed + u.Vector(100, 0, 0)
             for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
                 grid.set_cell_moisture(seed + u.Vector(dx * 100, dy * 100, 0), 0.9)
             grid.set_cell_moisture(seed, 0.1)
-            sample = next((obj, index, scale_length(obj, index))
-                          for obj in components(world, u.InstancedStaticMeshComponent) if obj.get_material(0) == grass
-                          for index in obj.get_instances_overlapping_sphere(seed, 240.0, True)
-                          if cell_key(obj.get_instance_transform(index, True).translation) == (x, y))
-            assert not grid.try_ignite_cell(neighbor)
-            assert not fire_effects(world) and not decals(world)
+            assert not fire_effects(world, seed) and not decals(world)
             assert grid.try_ignite_cell(seed)
             ignited_at = now
             write()
@@ -123,7 +113,7 @@ def tick(_):
             if wind_applied_at is None or now - wind_applied_at < 0.45:
                 return True
             assert cell.burning and not cell.burnt
-            effect, = fire_effects(world)
+            effect, = fire_effects(world, seed)
             assert cell_key(effect.get_world_location()) == cell_key(seed)
             intensity, valid = effect.get_variable_float("User.FireIntensity")
             assert valid and math.isclose(intensity, min(cell.fuel / 32, 1.0) * (1 - cell.burn_progress) * 0.9,
@@ -144,23 +134,18 @@ def tick(_):
         if cell.burning:
             return True
         assert cell.burnt and cell.fuel == 0 and cell.burn_progress == 1
-        assert not fire_effects(world), "The active effect outlived the burning cell"
+        assert not fire_effects(world, seed), "The active effect outlived the burning cell"
         assert report["wind_samples"][0]["intensity"] > report["wind_samples"][-1]["intensity"] > 0
         assert (report["wind_samples"][-1]["emitters"]["Flame"]["count"]
                 < report["wind_samples"][0]["emitters"]["Flame"]["count"]), "Flame count did not decline"
         scorch = decals(world)
         assert scorch and any(abs(obj.get_world_location().x - seed.x) <= 400.0
                               and abs(obj.get_world_location().y - seed.y) <= 400.0 for obj in scorch)
-        component, index, initial_scale = sample
-        ratio = scale_length(component, index) / initial_scale
-        stride = component.get_editor_property("num_custom_data_floats")
-        channel = component.get_editor_property("per_instance_sm_custom_data")[stride * index + 2]
-        assert math.isclose(ratio, 0.35, abs_tol=0.001) and channel == 1
+        assert cell.instance_count == 0, "Dry grass remained after burnout"
         grid.set_cell_moisture(seed, 0.0)
-        assert not grid.try_ignite_cell(seed) and not fire_effects(world) and decals(world) == scorch
+        assert not grid.try_ignite_cell(seed) and not fire_effects(world, seed) and decals(world) == scorch
         report["burnout"] = {"fuel": cell.fuel, "progress": cell.burn_progress, "burning": cell.burning,
-                             "burnt": cell.burnt, "scorch_count": len(scorch), "grass_scale_ratio": ratio,
-                             "grass_burnt_channel": channel, "reignited": False}
+                             "burnt": cell.burnt, "scorch_count": len(scorch), "remaining_grass_instances": cell.instance_count, "reignited": False}
         report["stage"] = "complete"
         return finish(True)
     except Exception:
@@ -171,9 +156,8 @@ try:
     write()
     fire = u.load_asset("/Game/Materials/VegetationFire/NS_VegetationFire")
     ground = u.load_asset("/Game/Materials/VegetationFire/M_BurntGround")
-    grass = u.load_asset("/Game/Materials/M_Grass3")
     wind = u.load_asset("/Game/Materials/MPC_Wind")
-    assert fire and ground and grass and wind
+    assert fire and ground and wind
     assert ground.get_editor_property("material_domain") == u.MaterialDomain.MD_DEFERRED_DECAL
     report["stage"] = "load_level"
     assert levels.load_level("/Game/ThirdPerson/Maps/BezierGrassTest")

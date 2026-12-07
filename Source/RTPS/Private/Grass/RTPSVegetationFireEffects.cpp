@@ -222,7 +222,8 @@ void URTPSVegetationGridSubsystem::UpdateFireEffect(const FRTPSVegetationCell& C
 	}
 
 	const float Density = FMath::Min(Cell.Fuel / 32.0f, 1.0f);
-	const float Intensity = Density * (1.0f - Cell.BurnProgress) * (1.0f - Cell.Moisture);
+	const float MoistureAttenuation = FMath::Max(1.0f - Cell.Moisture, 0.25f);
+	const float Intensity = Density * (1.0f - Cell.BurnProgress) * MoistureAttenuation;
 	Effect->SetVariableFloat(TEXT("User.FireIntensity"), Intensity);
 	Effect->SetVariableVec3(TEXT("User.WindVelocity"), 110.0 * GetFireWind());
 	if (!Effect->IsActive())

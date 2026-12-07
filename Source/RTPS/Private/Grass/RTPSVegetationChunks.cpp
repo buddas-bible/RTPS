@@ -154,6 +154,7 @@ void URTPSVegetationGridSubsystem::RestoreGeneratedGrass()
 			continue;
 		}
 		bool bChanged = false;
+		TArray<int32> Consumed;
 		for (int32 Index = 0; Index < Component->GetInstanceCount(); ++Index)
 		{
 			FTransform Transform;
@@ -162,18 +163,27 @@ void URTPSVegetationGridSubsystem::RestoreGeneratedGrass()
 				continue;
 			}
 			const FVector Root = Transform.GetLocation();
-			bool bStump = Stumps->Contains(Component, Index);
+			const FCellFire* Fire = FireStates.Find(CellCoordinates(Root));
+			if (Fire && Fire->bBurnt && Fire->bConsumesGrass)
+			{
+				Consumed.Add(Index);
+				continue;
+			}
 			const auto* Chunk = CutChunks.Find(ChunkCoordinates(FVector2D(Root)));
-			if (const FCutRoot* Cut = Chunk ? Chunk->Find(GrassRootKey(Root)) : nullptr; Cut && !bStump)
+			if (const FCutRoot* Cut = Chunk ? Chunk->Find(GrassRootKey(Root)) : nullptr;
+				Cut && !Stumps->Contains(Component, Index))
 			{
 				Stumps->Track(Component, Index, Cut->RemainingFraction, Cut->CutTime);
-				bStump = true;
 			}
-			if (IsBurnt(Root))
+			if (Fire && Fire->bBurnt)
 			{
-				MarkBurntInstance(*Component, Index, bStump);
+				MarkBurntInstance(*Component, Index);
 				bChanged = true;
 			}
+		}
+		if (!Consumed.IsEmpty())
+		{
+			Stumps->RemoveGrassInstances(*Component, Consumed);
 		}
 		if (bChanged)
 		{

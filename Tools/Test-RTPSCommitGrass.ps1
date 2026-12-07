@@ -62,9 +62,9 @@ function Invoke-GrassStage($name, $verifier, $featureFile, $directoryVariable, $
         $arguments = @(('"{0}"' -f (Join-Path $profileTree 'RTPS.uproject')),
             ('-ExecutePythonScript="{0}"' -f (Join-Path $worktree "Tools/$verifier")), ('-abslog="{0}"' -f $log),
             '-unattended', '-NoSplash', '-NoSourceControl', '-NoSound', '-NoLiveCoding')
-    } elseif ($key -in 's09', 's10') {
+    } elseif ($key -eq 's09') {
         $arguments += '-NullRHI'
-    } elseif ($key -ne 's11') {
+    } elseif ($key -notin 's10', 's11') {
         $record.cuts = $cuts
         $arguments += '-RTPSGrassCutJson="{0}"' -f $cuts
     }

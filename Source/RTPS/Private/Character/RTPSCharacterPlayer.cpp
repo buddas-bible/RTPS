@@ -47,9 +47,13 @@ void ARTPSCharacterPlayer::CaptureGrassCutInput()
 	CaptureGrassCut();
 }
 
-#if WITH_EDITOR
 void ARTPSCharacterPlayer::IgniteTestGrass()
 {
+#if WITH_EDITOR
+	if (GetWorld()->WorldType != EWorldType::PIE || UGameplayStatics::GetCurrentLevelName(this) != TEXT("BezierGrassTest"))
+	{
+		return;
+	}
 	auto* Grid = GetWorld()->GetSubsystem<URTPSVegetationGridSubsystem>();
 	const FVector Location = GetActorLocation();
 	const FRTPSVegetationCell Cell = Grid->GetCellAtLocation(Location);
@@ -61,13 +65,12 @@ void ARTPSCharacterPlayer::IgniteTestGrass()
 			Timers.SetTimer(TestGrassIgnitionTimer, FTimerDelegate::CreateWeakLambda(this, [this, Location]()
 			{
 				auto* Vegetation = GetWorld()->GetSubsystem<URTPSVegetationGridSubsystem>();
-				Vegetation->SetCellMoisture(Location, 0.15f);
 				Vegetation->TryIgniteCell(Location);
 			}), 0.75f, false);
 		}
 	}
-}
 #endif
+}
 
 // --- Construction ---
 

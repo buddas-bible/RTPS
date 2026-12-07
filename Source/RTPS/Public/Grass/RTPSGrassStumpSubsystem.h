@@ -17,6 +17,7 @@ public:
 	bool Contains(UInstancedStaticMeshComponent* Component, int32 Index);
 	float GetRemainingFraction(UInstancedStaticMeshComponent* Component, int32 Index);
 	void Track(UInstancedStaticMeshComponent* Component, int32 Index, float RemainingFraction, double CutTime);
+	bool RemoveGrassInstances(UInstancedStaticMeshComponent& Component, TArray<int32>& Indices);
 
 private:
 	struct FStump

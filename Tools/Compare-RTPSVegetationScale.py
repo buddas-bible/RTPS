@@ -52,7 +52,7 @@ def main():
         assert new["cut_niagara_pieces"] < old["cut_niagara_pieces"]
         assert new["max_fire_components"] < old["max_fire_components"]
         assert new["restore"]["cut_root_removed_again"]
-        assert new["restore"]["regenerated_burnt_channel"] == 1
+        assert new["restore"]["burnt_root_removed_again"] and new["restore"]["burnt_cell_instances"] == 0
         measurements = {
             "cut_ms": (old["cut_ms"], new["cut_ms"]),
             "repeat_cut_ms": (old["repeat_cut_ms"], new["repeat_cut_ms"]),

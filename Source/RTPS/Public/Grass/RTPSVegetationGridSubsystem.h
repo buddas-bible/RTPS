@@ -89,6 +89,7 @@ private:
 		float FuelFraction = 1.0f;
 		float FuelFractionPerSecond = 0.0f;
 		double IgnitedAt = 0.0;
+		bool bConsumesGrass = false;
 		TOptional<FIntPoint> SpreadFrom;
 		bool bBurnt = false;
 	};
@@ -100,7 +101,7 @@ private:
 	bool TryIgniteCell(FVector WorldLocation, TOptional<FIntPoint> SpreadFrom);
 	void UpdateFire();
 	void ApplyBurntAppearance(FIntPoint Coordinates);
-	void MarkBurntInstance(UInstancedStaticMeshComponent& Component, int32 Index, bool bStump);
+	void MarkBurntInstance(UInstancedStaticMeshComponent& Component, int32 Index);
 	UPROPERTY(Transient)
 	TObjectPtr<UNiagaraSystem> VegetationFireSystem;
 

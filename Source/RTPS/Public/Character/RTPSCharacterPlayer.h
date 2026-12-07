@@ -55,8 +55,9 @@ protected:
 	TObjectPtr<UNiagaraSystem> GrassCutPiecesEffect;
 	void SpawnGrassCutPieces();
 	void CaptureGrassCutInput();
-#if WITH_EDITOR
+	UFUNCTION(BlueprintCallable, Category = "Grass", meta = (DevelopmentOnly))
 	void IgniteTestGrass();
+#if WITH_EDITOR
 	FTimerHandle TestGrassIgnitionTimer;
 #endif
 #pragma region Actor lifecycle

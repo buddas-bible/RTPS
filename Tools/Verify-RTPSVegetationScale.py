@@ -138,23 +138,13 @@ def tick(_):
             cut_transform = cut_sample[1]
             burnt_transform = burnt_sample[1]
             assert not any(indices_at(component, cut_transform.translation) for component in grass_components(cut_owner))
-            matches = [(component, index) for component in grass_components(burnt_owner)
-                       for index in indices_at(component, burnt_transform.translation)]
-            if not matches:
-                return True
-            (burnt_component, char_index), = matches
-            stride = burnt_component.get_editor_property("num_custom_data_floats")
-            channel = burnt_component.get_editor_property("per_instance_sm_custom_data")[char_index * stride + 2] if stride > 2 else 0
-            actual = burnt_component.get_instance_transform(char_index, True).scale3d
-            original = burnt_transform.scale3d
-            ratio = math.hypot(actual.x, actual.y, actual.z) / math.hypot(original.x, original.y, original.z)
-            if channel != 1:
-                return True
-            assert math.isclose(ratio, 0.35, abs_tol=0.001), ratio
-            assert grid.get_cell_at_location(burnt_transform.translation).burnt
+            assert not any(indices_at(component, burnt_transform.translation)
+                           for component in grass_components(burnt_owner))
+            burnt_cell = grid.get_cell_at_location(burnt_transform.translation)
+            assert burnt_cell.burnt and burnt_cell.instance_count == 0
             assert math.isclose(grid.get_cell_at_location(seed).moisture, 0.15, abs_tol=0.0001)
-            report["restore"] = {"cut_root_removed_again": True, "regenerated_burnt_channel": channel,
-                                 "regenerated_scale_ratio": ratio, "moisture_retained": True,
+            report["restore"] = {"cut_root_removed_again": True, "burnt_root_removed_again": True,
+                                 "burnt_cell_instances": burnt_cell.instance_count, "moisture_retained": True,
                                  "pcg_components": [pcg.get_path_name() for pcg in pcg_components],
                                  "restored_instance_counts": list(expected_counts.values())}
             report["stage"] = "complete"
@@ -169,7 +159,7 @@ def tick(_):
             cut_component, cut_transform = cut_sample
             burnt_component, burnt_transform = burnt_sample
             assert not indices_at(cut_component, cut_transform.translation)
-            assert indices_at(burnt_component, burnt_transform.translation)
+            assert not indices_at(burnt_component, burnt_transform.translation)
             cut_owner, burnt_owner = cut_component.get_owner(), burnt_component.get_owner()
             expected_counts = {owner: sum(c.get_instance_count() for c in grass_components(owner))
                                for owner in (cut_owner, burnt_owner)}

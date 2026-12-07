@@ -44,6 +44,67 @@ void URTPSGrassStumpSubsystem::OnIndexUpdated(UInstancedStaticMeshComponent* Com
 	}
 }
 
+bool URTPSGrassStumpSubsystem::RemoveGrassInstances(UInstancedStaticMeshComponent& Component, TArray<int32>& Indices)
+{
+	Indices.Sort(TGreater<int32>());
+	const int32 Before = Component.GetInstanceCount();
+	const bool bOriginalSwap = Component.bSupportRemoveAtSwap;
+	Component.SetRemoveSwap();
+	const bool bUsedSwap = Component.SupportsRemoveSwap();
+	{
+		TGuardValue<bool> Removing(bRemoving, true);
+		Component.RemoveInstances(Indices, true);
+	}
+	Component.bSupportRemoveAtSwap = bOriginalSwap;
+
+	const int32 After = Component.GetInstanceCount();
+	if (After == Before)
+	{
+		return bUsedSwap;
+	}
+	GetWorld()->GetSubsystem<URTPSVegetationGridSubsystem>()->InvalidateDistribution();
+	FComponentStumps* Batch = Pending.Find(&Component);
+	if (!Batch)
+	{
+		return bUsedSwap;
+	}
+	if (Batch->InstanceCount != Before || Before - After != Indices.Num())
+	{
+		Batch->Stumps.Reset();
+		Batch->InstanceCount = After;
+		return bUsedSwap;
+	}
+	Batch->InstanceCount = After;
+	for (int32 Index : Indices)
+	{
+		Batch->Stumps.Remove(Index);
+	}
+	if (bUsedSwap)
+	{
+		int32 Last = Before - 1;
+		for (int32 Index : Indices)
+		{
+			FStump Moved;
+			if (Index != Last && Batch->Stumps.RemoveAndCopyValue(Last, Moved))
+			{
+				Batch->Stumps.Add(Index, MoveTemp(Moved));
+			}
+			--Last;
+		}
+	}
+	else
+	{
+		Algo::Reverse(Indices);
+		TMap<int32, FStump> Relocated;
+		for (auto& Entry : Batch->Stumps)
+		{
+			Relocated.Add(Entry.Key - Algo::LowerBound(Indices, Entry.Key), MoveTemp(Entry.Value));
+		}
+		Batch->Stumps = MoveTemp(Relocated);
+	}
+	return bUsedSwap;
+}
+
 bool URTPSGrassStumpSubsystem::Contains(UInstancedStaticMeshComponent* Component, int32 Index)
 {
 	return GetRemainingFraction(Component, Index) < 1.0f;
@@ -133,56 +194,8 @@ void URTPSGrassStumpSubsystem::UpdateStumps()
 			Expired.SetNum(FMath::Min(Expired.Num(), MaxStumpsPerBatch), EAllowShrinking::No);
 			const int32 Before = Batch.InstanceCount;
 			const double Start = FPlatformTime::Seconds();
-			bool bUsedSwap;
-			{
-				TGuardValue<bool> Removing(bRemoving, true);
-				// PCG grass has no order dependency. Avoid shifting the entire array for each stump.
-				const bool bOriginalSwap = Component->bSupportRemoveAtSwap;
-				Component->SetRemoveSwap();
-				bUsedSwap = Component->SupportsRemoveSwap();
-				Component->RemoveInstances(Expired, true);
-				Component->bSupportRemoveAtSwap = bOriginalSwap;
-			}
+			const bool bUsedSwap = RemoveGrassInstances(*Component, Expired);
 			const double RemoveMs = (FPlatformTime::Seconds() - Start) * 1000.0;
-			Batch.InstanceCount = Component->GetInstanceCount();
-			if (Before != Batch.InstanceCount)
-			{
-				GetWorld()->GetSubsystem<URTPSVegetationGridSubsystem>()->InvalidateDistribution();
-			}
-			if (Before - Batch.InstanceCount == Expired.Num())
-			{
-				for (int32 Index : Expired)
-				{
-					Batch.Stumps.Remove(Index);
-				}
-				if (bUsedSwap)
-				{
-					int32 Last = Before - 1;
-					for (int32 Index : Expired)
-					{
-						FStump Moved;
-						if (Index != Last && Batch.Stumps.RemoveAndCopyValue(Last, Moved))
-						{
-							Batch.Stumps.Add(Index, MoveTemp(Moved));
-						}
-						--Last;
-					}
-				}
-				else
-				{
-					Algo::Reverse(Expired);
-					TMap<int32, FStump> Relocated;
-					for (auto& Entry : Batch.Stumps)
-					{
-						Relocated.Add(Entry.Key - Algo::LowerBound(Expired, Entry.Key), MoveTemp(Entry.Value));
-					}
-					Batch.Stumps = MoveTemp(Relocated);
-				}
-			}
-			else
-			{
-				Batch.Stumps.Reset();
-			}
 
 			FString Path;
 			if (FParse::Value(FCommandLine::Get(), TEXT("RTPSGrassStumpJson="), Path) && !Path.IsEmpty())

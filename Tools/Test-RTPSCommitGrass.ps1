@@ -4,7 +4,8 @@ param(
     [string]$EngineRoot = 'E:/Game/UE_5.8',
     [string]$OutputDirectory = "$env:SystemDrive/RTPS-G",
     [ValidateRange(30, 3600)][int]$EditorTimeoutSeconds = 900,
-    [string]$S12BaselineWorktree = "$env:SystemDrive/R12"
+    [string]$S12BaselineWorktree = "$env:SystemDrive/R12",
+    [switch]$MatchedS13Load
 )
 
 $ErrorActionPreference = 'Stop'
@@ -59,8 +60,13 @@ function Invoke-GrassStage($name, $verifier, $featureFile, $directoryVariable, $
     $launchTree = $worktree
     if ($profileTree) {
         $launchTree = $profileTree
+        $profileVerifier = if ($MatchedS13Load) {
+            Join-Path $PSScriptRoot $verifier
+        } else {
+            Join-Path $worktree "Tools/$verifier"
+        }
         $arguments = @(('"{0}"' -f (Join-Path $profileTree 'RTPS.uproject')),
-            ('-ExecutePythonScript="{0}"' -f (Join-Path $worktree "Tools/$verifier")), ('-abslog="{0}"' -f $log),
+            ('-ExecutePythonScript="{0}"' -f $profileVerifier), ('-abslog="{0}"' -f $log),
             '-unattended', '-NoSplash', '-NoSourceControl', '-NoSound', '-NoLiveCoding')
     } elseif ($key -eq 's09') {
         $arguments += '-NullRHI'
@@ -135,7 +141,8 @@ function Invoke-S13Comparison {
     $after = $report['s13-after']
     $comparison = Join-Path $run 'S13-comparison.json'
     $report.stage = 's13/compare_workload'
-    & $profilePython (Join-Path $worktree 'Tools/Compare-RTPSVegetationScale.py') `
+    $comparisonTools = if ($MatchedS13Load) { $PSScriptRoot } else { Join-Path $worktree 'Tools' }
+    & $profilePython (Join-Path $comparisonTools 'Compare-RTPSVegetationScale.py') `
         $before.runtime_report $before.csv $after.runtime_report $after.csv $comparison
     $compareExit = $LASTEXITCODE
     if (!(Test-Path -LiteralPath $comparison -PathType Leaf)) { throw 'S13 comparison produced no JSON.' }
@@ -168,6 +175,7 @@ try {
     $checkedOut = $true
     git -C $worktree lfs pull -I 'Content/**' *> (Join-Path $run 'LFS.log')
     if ($LASTEXITCODE -ne 0) { throw 'Git LFS download failed. See LFS.log.' }
+
 
     $hasS13 = Test-Path -LiteralPath (Join-Path $worktree 'Source/RTPS/Private/Grass/RTPSVegetationChunks.cpp')
     if ($hasS13) {

@@ -22,6 +22,7 @@ last_frame = None
 frame_ms = []
 samples = []
 check_restore = os.environ.get("RTPS_VEGETATION_EXPECT_RESTORE") == "1"
+profile_seconds = 2.0
 restore_started = None
 piece_count = None
 
@@ -72,9 +73,9 @@ def timing(values):
 
 
 def tick(_):
-    global ready, started, grid, cells, seed, last_frame, next_sample, piece_count
-    global cut_sample, burnt_sample, restore_started, before_move, movement_phase
-    global cut_owner, burnt_owner, pcg_components, expected_counts, regeneration_phase
+    global ready, started, grid, cells, border, seed, last_frame, next_sample, piece_count
+    global cut_sample, burnt_sample, normal_sample, normal_before, restore_started, before_move, movement_phase
+    global cut_owner, burnt_owner, normal_owner, pcg_components, expected_counts, regeneration_phase
     try:
         assert time.monotonic() < deadline, "Timed out waiting for vegetation benchmark"
         world = editor.get_game_world()
@@ -94,13 +95,18 @@ def tick(_):
             seed = u.Vector(math.floor(original.x / 100) * 100 + 50,
                             math.floor(original.y / 100) * 100 + 50, original.z)
             cells = [seed + u.Vector(x * 100, y * 100, 0) for x in range(-3, 4) for y in range(-3, 4)]
-            for x in range(-4, 5):
-                for y in range(-4, 5):
-                    grid.set_cell_moisture(seed + u.Vector(x * 100, y * 100, 0),
-                                           0.15 if abs(x) < 4 and abs(y) < 4 else 0.9)
+            border = [seed + u.Vector(x * 100, y * 100, 0)
+                      for x in range(-4, 5) for y in range(-4, 5) if max(abs(x), abs(y)) == 4]
+            for location in cells:
+                grid.set_cell_moisture(location, 0.15)
+            for location in border:
+                grid.set_cell_moisture(location, 0.9)
             if check_restore:
                 cut_sample = grass_sample(world, seed)
                 burnt_sample = grass_sample(world, seed + u.Vector(300, 300, 0))
+                normal_location = seed + u.Vector(400, 300, 0)
+                normal_sample = grass_sample(world, normal_location)
+                normal_before = grid.get_cell_at_location(normal_location).instance_count
             u.SystemLibrary.execute_console_command(world, "r.GPUCsvStatsEnabled 1", pc)
             u.SystemLibrary.execute_console_command(world, "csvprofile start", pc)
             u.MaterialLibrary.set_scalar_parameter_value(world, interaction, "CutRadius", 320.0)
@@ -113,8 +119,18 @@ def tick(_):
             report["repeat_cut_instances"] = pawn.capture_grass_cut()
             report["repeat_cut_ms"] = (time.perf_counter() - start) * 1000
             assert report["repeat_cut_instances"] == 0
-            for x, y in ((3, 3), (3, -3), (-3, 3), (-3, -3)):
-                assert grid.try_ignite_cell(seed + u.Vector(x * 100, y * 100, 0))
+            # Match the starting load. Wet border cells reject spread on S12,
+            # while the current build cannot reach them before this window ends.
+            ignition_inputs = []
+            for location in cells:
+                cell = grid.get_cell_at_location(location)
+                if cell.instance_count > 0 and cell.fuel > 0.0001:
+                    assert grid.try_ignite_cell(location)
+                    ignition_inputs.append({"cell": [cell.coordinates.x, cell.coordinates.y],
+                                            "instances": cell.instance_count, "fuel": round(cell.fuel, 4)})
+            assert len(ignition_inputs) >= 24
+            report["ignition_inputs"] = ignition_inputs
+            report["profile_seconds"] = profile_seconds
             report["stage"] = "fire_spread"
             started = now
             next_sample = now
@@ -142,9 +158,27 @@ def tick(_):
                            for component in grass_components(burnt_owner))
             burnt_cell = grid.get_cell_at_location(burnt_transform.translation)
             assert burnt_cell.burnt and burnt_cell.instance_count == 0
+            normal_root = normal_sample[1].translation
+            normal_cell = grid.get_cell_at_location(normal_root)
+            if not normal_cell.burnt or normal_cell.instance_count != normal_before:
+                return True
+            normal_matches = [(component, index) for component in grass_components(normal_owner)
+                              for index in indices_at(component, normal_root)]
+            if len(normal_matches) != 1:
+                return True
+            normal_component, normal_index = normal_matches[0]
+            stride = normal_component.get_editor_property("num_custom_data_floats")
+            data = normal_component.get_editor_property("per_instance_sm_custom_data")
+            scorch = data[normal_index * stride + 2] if stride > 2 else 0
+            if scorch != 1:
+                return True
+            assert (normal_component.get_instance_transform(normal_index, True).scale3d
+                    - normal_sample[1].scale3d).length() < 0.001
             assert math.isclose(grid.get_cell_at_location(seed).moisture, 0.15, abs_tol=0.0001)
             report["restore"] = {"cut_root_removed_again": True, "burnt_root_removed_again": True,
                                  "burnt_cell_instances": burnt_cell.instance_count, "moisture_retained": True,
+                                 "normal_grass_scorch": scorch, "normal_instances_before": normal_before,
+                                 "normal_instances_regenerated": normal_cell.instance_count,
                                  "pcg_components": [pcg.get_path_name() for pcg in pcg_components],
                                  "restored_instance_counts": list(expected_counts.values())}
             report["stage"] = "complete"
@@ -158,11 +192,17 @@ def tick(_):
             assert grid.get_cell_at_location(burnt_sample[1].translation).burnt
             cut_component, cut_transform = cut_sample
             burnt_component, burnt_transform = burnt_sample
+            normal_component, normal_transform = normal_sample
+            normal_cell = grid.get_cell_at_location(normal_transform.translation)
+            if normal_cell.burning:
+                return True
+            assert normal_cell.burnt and normal_cell.instance_count == normal_before
             assert not indices_at(cut_component, cut_transform.translation)
             assert not indices_at(burnt_component, burnt_transform.translation)
             cut_owner, burnt_owner = cut_component.get_owner(), burnt_component.get_owner()
+            normal_owner = normal_component.get_owner()
             expected_counts = {owner: sum(c.get_instance_count() for c in grass_components(owner))
-                               for owner in (cut_owner, burnt_owner)}
+                               for owner in (cut_owner, burnt_owner, normal_owner)}
             pcg_components = [owner.get_component_by_class(u.PCGComponent) for owner in expected_counts]
             assert pcg_components and all(pcg and pcg.get_editor_property("generated") for pcg in pcg_components)
             for pcg in pcg_components:
@@ -170,6 +210,16 @@ def tick(_):
             regeneration_phase = "cleanup"
             restore_started = now
             report["stage"] = "pcg_regeneration"
+            write()
+            return True
+        if report["stage"] == "settle_fire":
+            if any(grid.get_cell_at_location(location).burning for location in cells + border):
+                return True
+            report["stage"] = "player_movement"
+            before_move = pawn.get_actor_location()
+            assert pawn.set_actor_location(before_move + u.Vector(4000, 0, 0), False, True)
+            report["movement"] = {"distance_cm": 4000, "burnt_cell_before_move": True}
+            movement_phase = "away"
             write()
             return True
         wall = time.perf_counter()
@@ -187,11 +237,13 @@ def tick(_):
             start = time.perf_counter()
             states = [grid.get_cell_at_location(p) for p in cells]
             query_ms = (time.perf_counter() - start) * 1000
+            border_burning = sum(grid.get_cell_at_location(p).burning for p in border)
             live = sum(obj.get_world() == world and obj.get_asset() == fire and obj.is_active()
                        for obj in u.ObjectIterator(u.NiagaraComponent))
             samples.append({"seconds": now - started, "burning": sum(s.burning for s in states),
-                            "burnt": sum(s.burnt for s in states), "fire_components": live, "query_ms": query_ms})
-        if now - started < 9:
+                            "border_burning": border_burning, "burnt": sum(s.burnt for s in states),
+                            "fire_components": live, "query_ms": query_ms})
+        if now - started < profile_seconds:
             return True
         u.SystemLibrary.execute_console_command(world, "csvprofile stop", pc)
         report["frame_wall"] = timing(frame_ms)
@@ -200,15 +252,12 @@ def tick(_):
         report["max_burning"] = max(s["burning"] for s in samples)
         report["max_fire_components"] = max(s["fire_components"] for s in samples)
         report["cut_niagara_pieces"] = piece_count
-        assert report["max_burning"] >= 24 and piece_count, (report["max_burning"], piece_count)
-        assert any(s["burnt"] for s in samples)
+        assert all(s["burning"] == len(report["ignition_inputs"]) and not s["border_burning"]
+                   for s in samples), "Active fire workload changed during the profile"
+        assert piece_count
         if check_restore:
             assert report["max_fire_components"] <= 24 and piece_count <= 1024
-            report["stage"] = "player_movement"
-            before_move = pawn.get_actor_location()
-            assert pawn.set_actor_location(before_move + u.Vector(4000, 0, 0), False, True)
-            report["movement"] = {"distance_cm": 4000, "burnt_cell_before_move": True}
-            movement_phase = "away"
+            report["stage"] = "settle_fire"
             write()
             return True
         report["stage"] = "complete"

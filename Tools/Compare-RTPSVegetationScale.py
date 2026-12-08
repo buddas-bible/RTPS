@@ -46,13 +46,15 @@ def main():
         assert old["result"] == new["result"] == "PASS", "A runtime workload failed"
         assert old["cut_instances"] == new["cut_instances"]
         assert old["repeat_cut_instances"] == new["repeat_cut_instances"] == 0
+        assert old["ignition_inputs"] == new["ignition_inputs"], "Initial fire loads differ"
+        assert old["profile_seconds"] == new["profile_seconds"]
         assert old["max_burning"] == new["max_burning"]
-        assert old["fire_samples"][-1]["burning"] == new["fire_samples"][-1]["burning"] == 0
-        assert old["fire_samples"][-1]["burnt"] == new["fire_samples"][-1]["burnt"]
         assert new["cut_niagara_pieces"] < old["cut_niagara_pieces"]
-        assert new["max_fire_components"] < old["max_fire_components"]
+        assert 0 < new["max_fire_components"] < old["max_fire_components"]
         assert new["restore"]["cut_root_removed_again"]
         assert new["restore"]["burnt_root_removed_again"] and new["restore"]["burnt_cell_instances"] == 0
+        assert new["restore"]["normal_grass_scorch"] == 1
+        assert new["restore"]["normal_instances_before"] == new["restore"]["normal_instances_regenerated"]
         measurements = {
             "cut_ms": (old["cut_ms"], new["cut_ms"]),
             "repeat_cut_ms": (old["repeat_cut_ms"], new["repeat_cut_ms"]),

@@ -15,6 +15,10 @@ editor = u.get_editor_subsystem(u.UnrealEditorSubsystem)
 report = {"result": "RUNNING", "stage": "load_map", "warmup_effects": 0}
 deadline = time.monotonic() + 150
 ready_at = ignited_at = first_active = None
+verify_wind = os.environ.get("RTPS_VERIFY_DISTANT_WIND") == "1"
+wind_cases = ((1, 0, 1), (0, 1, 1), (0, 1, 0))
+wind_case = 0
+wind_applied = None
 
 
 def write():
@@ -56,8 +60,30 @@ def fire_components(world):
             and asset.get_name() == "NS_VegetationFire"]
 
 
+def apply_wind(world, case):
+    x, y, strength = case
+    u.MaterialLibrary.set_vector_parameter_value(world, wind, "WindDirection", u.LinearColor(x, y, 0, 1))
+    u.MaterialLibrary.set_scalar_parameter_value(world, wind, "WindStrength", strength)
+
+
+def particle_sample(effect):
+    lib = u.NiagaraSimCacheFunctionLibrary
+    cache = lib.capture_niagara_sim_cache_immediate(
+        lib.create_niagara_sim_cache(effect), u.NiagaraSimCacheCreateParameters(), effect)
+    assert cache
+    velocities = {name: cache.read_vector_attribute("Velocity", name) for name in ("Flame", "Smoke", "Embers")}
+    counts = {name: len(values) for name, values in velocities.items()}
+    horizontal = {name: [sum(v.x for v in values) / len(values), sum(v.y for v in values) / len(values)]
+                  for name, values in velocities.items() if values}
+    return counts, horizontal
+
+
+def is_distant(effect):
+    return "DistantVegetationFire" in [str(tag) for tag in effect.get_editor_property("component_tags")]
+
+
 def tick(_):
-    global ready_at, ignited_at, first_active, grid, centers
+    global ready_at, ignited_at, first_active, grid, centers, aim, wind_case, wind_applied, crossed_at
     try:
         assert time.monotonic() < deadline, "Timed out"
         world = editor.get_game_world()
@@ -80,11 +106,15 @@ def tick(_):
             assert pawn.set_actor_location(eye, False, True), "Could not move test pawn"
             controller.set_control_rotation(u.MathLibrary.find_look_at_rotation(eye, aim))
             assert not fire_components(world), "A fire Niagara component existed before first ignition"
+            if verify_wind:
+                report["wind_samples"] = []
+                apply_wind(world, wind_cases[0])
+                wind_applied = now
             for center in centers:
                 for x, y in ((100, 0), (-100, 0), (0, 100), (0, -100)):
                     grid.set_cell_moisture(center + u.Vector(x, y, 0), 0.95)
             for center in centers:
-                grid.set_cell_moisture(center, 0.05)
+                grid.set_cell_moisture(center, 1.0 if verify_wind else 0.05)
                 assert grid.try_ignite_cell(center)
             ignited_at = now
             report["stage"] = "first_fire"
@@ -94,17 +124,34 @@ def tick(_):
         elapsed = now - ignited_at
         effects = fire_components(world)
         active = [effect for effect in effects if effect.is_active()]
+        if report["stage"] == "crossed_near_boundary":
+            if len(active) == 2 and all(not is_distant(effect) for effect in active):
+                report["near_transition"] = {"near_effects": len(active), "distant_effects": 0,
+                                             "seconds": round(now - crossed_at, 4)}
+                report["stage"] = "burnout"
+                write()
+            else:
+                assert now - crossed_at < 0.8, "Near effects did not replace the distant group"
+            return True
+        if report["stage"] == "burnout":
+            cells = [grid.get_cell_at_location(cell) for cell in centers]
+            if any(cell.burning for cell in cells):
+                return True
+            assert not active and all(cell.burnt for cell in cells)
+            report["burnout"] = {"seconds": round(elapsed, 4), "active_effects": len(active)}
+            report["stage"] = "complete"
+            return finish("PASS")
         if active and first_active is None:
             first_active = elapsed
             report["first_active_seconds"] = round(elapsed, 4)
             write()
         assert first_active is not None or elapsed <= 1.0, "First distant fire did not activate within a second"
-        if elapsed < 0.9 or not active:
+        if elapsed < 0.9 or not active or (verify_wind and now - wind_applied < 0.5):
             return True
 
         assert all(grid.get_cell_at_location(cell).burning for cell in centers)
         effect, = active
-        assert "DistantVegetationFire" in [str(tag) for tag in effect.get_editor_property("component_tags")]
+        assert is_distant(effect)
         current_eye = pawn.get_actor_location()
         position = effect.get_world_location()
         distance = math.hypot(position.x - current_eye.x, position.y - current_eye.y) / 100
@@ -113,16 +160,34 @@ def tick(_):
         if not rendered and elapsed < 2.8:
             return True
 
-        cache_lib = u.NiagaraSimCacheFunctionLibrary
-        cache = cache_lib.capture_niagara_sim_cache_immediate(
-            cache_lib.create_niagara_sim_cache(effect), u.NiagaraSimCacheCreateParameters(), effect)
-        assert cache
-        particles = {name: len(cache.read_vector_attribute("Velocity", name))
-                     for name in ("Flame", "Smoke", "Embers")}
-        report.update(distance_m=distance, burning_cells=2, active_distant_effects=len(active),
-                      particles=particles, recently_rendered=rendered, observed_seconds=round(elapsed, 4))
+        particles, horizontal = particle_sample(effect)
+        if wind_case == 0:
+            report.update(distance_m=distance, burning_cells=2, active_distant_effects=len(active),
+                          particles=particles, recently_rendered=rendered, observed_seconds=round(elapsed, 4))
         assert rendered, "Distant effect simulated but did not render in the viewport"
         assert particles["Flame"] > 0 and particles["Smoke"] > 0 and particles["Embers"] == 0, particles
+        if verify_wind:
+            x, y, strength = wind_cases[wind_case]
+            expected = (110 * x * strength, 110 * y * strength)
+            for name in ("Flame", "Smoke"):
+                assert math.dist(horizontal[name], expected) < 5, (name, horizontal[name], expected)
+            intensity, valid = effect.get_variable_float("User.FireIntensity")
+            assert valid and math.isclose(intensity, 0.4, abs_tol=0.001)
+            report["wind_samples"].append({"wind": wind_cases[wind_case], "velocities_xy": horizontal,
+                                           "particles": particles, "intensity": intensity})
+            wind_case += 1
+            if wind_case < len(wind_cases):
+                apply_wind(world, wind_cases[wind_case])
+                wind_applied = now
+                report["stage"] = "distant_wind"
+            else:
+                eye = aim + u.Vector(-1500, 0, 450)
+                assert pawn.set_actor_location(eye, False, True)
+                controller.set_control_rotation(u.MathLibrary.find_look_at_rotation(eye, aim))
+                report["stage"] = "crossed_near_boundary"
+                crossed_at = now
+            write()
+            return True
         report["stage"] = "complete"
         return finish("PASS")
     except Exception:
@@ -131,6 +196,9 @@ def tick(_):
 
 try:
     write()
+    if verify_wind:
+        wind = u.load_asset("/Game/Materials/MPC_Wind")
+        assert wind
     assert levels.load_level("/Game/ThirdPerson/Maps/BezierGrassTest")
     u.EditorPythonScripting.set_keep_python_script_alive(True)
     levels.editor_request_begin_play()

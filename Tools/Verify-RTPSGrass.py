@@ -184,7 +184,12 @@ def tick(_):
             location = pawn.get_actor_location()
             grass = 0
             for mesh in u.ObjectIterator(u.InstancedStaticMeshComponent):
-                if mesh.get_world() == world and material in mesh.get_materials():
+                if mesh.get_world() != world:
+                    continue
+                source = mesh.get_material(0)
+                while isinstance(source, u.MaterialInstanceDynamic):
+                    source = source.get_editor_property("parent")
+                if source == material:
                     grass += len(mesh.get_instances_overlapping_sphere(location, 250.0, True))
             observation["grass_instances"] = grass
             require(grass > 0, "No nearby M_Grass3 instances")

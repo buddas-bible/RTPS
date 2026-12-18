@@ -5,6 +5,7 @@ param(
     [string]$OutputDirectory = "$env:SystemDrive/RTPS-G",
     [ValidateRange(30, 3600)][int]$EditorTimeoutSeconds = 900,
     [string]$S12BaselineWorktree = "$env:SystemDrive/R12",
+    [string]$ExistingWorktree,
     [switch]$MatchedS13Load
 )
 
@@ -170,12 +171,19 @@ try {
 
     $report.stage = 'checkout'
     Write-Host "Checking out $sha"
-    git -C $repo worktree add --detach $worktree $sha *> (Join-Path $run 'Checkout.log')
-    if ($LASTEXITCODE -ne 0) { throw 'Git worktree checkout failed. See Checkout.log.' }
-    $checkedOut = $true
-    git -C $worktree lfs pull -I 'Content/**' *> (Join-Path $run 'LFS.log')
-    if ($LASTEXITCODE -ne 0) { throw 'Git LFS download failed. See LFS.log.' }
-
+    if ($ExistingWorktree) {
+        $worktree = (Resolve-Path -LiteralPath $ExistingWorktree).Path
+        $checkoutHead = git -C $worktree rev-parse HEAD
+        if ($LASTEXITCODE -ne 0 -or $checkoutHead -ne $sha -or (git -C $worktree status --porcelain)) {
+            throw 'ExistingWorktree must be a clean checkout of the selected commit.'
+        }
+    } else {
+        git -C $repo worktree add --detach $worktree $sha *> (Join-Path $run 'Checkout.log')
+        if ($LASTEXITCODE -ne 0) { throw 'Git worktree checkout failed. See Checkout.log.' }
+        $checkedOut = $true
+        git -C $worktree lfs pull -I 'Content/**' *> (Join-Path $run 'LFS.log')
+        if ($LASTEXITCODE -ne 0) { throw 'Git LFS download failed. See LFS.log.' }
+    }
 
     $hasS13 = Test-Path -LiteralPath (Join-Path $worktree 'Source/RTPS/Private/Grass/RTPSVegetationChunks.cpp')
     if ($hasS13) {

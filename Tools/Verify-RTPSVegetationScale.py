@@ -18,6 +18,8 @@ editor = u.get_editor_subsystem(u.UnrealEditorSubsystem)
 report = {"result": "RUNNING", "stage": "load_level"}
 deadline = time.monotonic() + 300
 ready = started = None
+fire_warmup = fire_warmup_ready_at = None
+warmup_enabled = os.environ.get("RTPS_VEGETATION_PROFILE_WARMUP") == "1"
 last_frame = None
 frame_ms = []
 samples = []
@@ -74,6 +76,7 @@ def timing(values):
 
 def tick(_):
     global ready, started, grid, cells, border, seed, last_frame, next_sample, piece_count
+    global fire_warmup, fire_warmup_ready_at
     global cut_sample, burnt_sample, normal_sample, normal_before, restore_started, before_move, movement_phase
     global cut_owner, burnt_owner, normal_owner, pcg_components, expected_counts, regeneration_phase
     try:
@@ -85,6 +88,25 @@ def tick(_):
             return True
         now = u.GameplayStatics.get_time_seconds(world)
         if ready is None:
+            ready = now
+        if warmup_enabled and fire_warmup_ready_at is None and fire_warmup is None:
+            report["stage"] = "warmup"
+            fire_warmup = u.NiagaraFunctionLibrary.spawn_system_at_location(
+                world, fire, pawn.get_actor_location(), pre_cull_check=False)
+            assert fire_warmup, "Could not spawn the fire warm-up effect"
+            fire_warmup.set_variable_float("User.FireIntensity", 0.5)
+            write()
+        if warmup_enabled and fire_warmup_ready_at is None:
+            if not fire_warmup.is_active():
+                return True
+            fire_warmup_ready_at = now
+        if fire_warmup is not None:
+            if now - fire_warmup_ready_at < 1.0:
+                return True
+            fire_warmup.set_variable_float("User.FireIntensity", 0.0)
+            fire_warmup.deactivate()
+            fire_warmup = None
+            report["fire_warmup_seconds"] = now - ready
             ready = now
         if now - ready < 5:
             return True

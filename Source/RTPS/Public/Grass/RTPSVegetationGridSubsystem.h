@@ -1,163 +1,452 @@
 #pragma once
 
 #include "CoreMinimal.h"
+
 #include "InstancedStaticMeshDelegates.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "TimerManager.h"
+
+#include "Grass/RTPSGrassGrid.h"
+#include "Grass/RTPSGrassTypes.h"
+#include "Grass/RTPSGrassMap.h"
+#include "Grass/RTPSGrassState.h"
+#include "Grass/RTPSGrassFire.h"
+#include "Grass/RTPSGrassFireEffectManager.h"
+
 #include "RTPSVegetationGridSubsystem.generated.h"
 
 class UDecalComponent;
 class UMaterialInterface;
 class UTexture2D;
-class UNiagaraComponent;
 class UNiagaraSystem;
+class UPCGComponent;
+class ARTPSGrassLandscapeData;
+struct FRTPSGrassLayerWeights;
+struct FRTPSGrassRenderCell;
 
-USTRUCT(BlueprintType)
+USTRUCT( BlueprintType )
+struct FRTPSGrassMapSample
+{
+    GENERATED_BODY()
+
+    UPROPERTY( BlueprintReadOnly, Category = "Vegetation" )
+    FIntPoint Coordinates = FIntPoint::ZeroValue;
+
+    UPROPERTY( BlueprintReadOnly, Category = "Vegetation" )
+    FIntPoint ChunkCoordinates = FIntPoint::ZeroValue;
+
+    UPROPERTY( BlueprintReadOnly, Category = "Vegetation" )
+    FIntPoint LocalCoordinates = FIntPoint::ZeroValue;
+
+    UPROPERTY( BlueprintReadOnly, Category = "Vegetation" )
+    ERTPSGrassType Type = ERTPSGrassType::None;
+
+    UPROPERTY( BlueprintReadOnly, Category = "Vegetation" )
+    ERTPSGrassDataSource Source = ERTPSGrassDataSource::Unknown;
+
+    UPROPERTY( BlueprintReadOnly, Category = "Vegetation" )
+    double GroundZ = 0.0;
+
+    UPROPERTY( BlueprintReadOnly, Category = "Vegetation" )
+    int32 AuthoredRootCount = 0;
+
+    UPROPERTY( BlueprintReadOnly, Category = "Vegetation" )
+    bool bHasLandscapeWeights = false;
+
+    UPROPERTY( BlueprintReadOnly, Category = "Vegetation" )
+    FString LandscapeDataPath;
+
+    UPROPERTY( BlueprintReadOnly, Category = "Vegetation" )
+    float LandscapeNormalWeight = 0.0f;
+
+    UPROPERTY( BlueprintReadOnly, Category = "Vegetation" )
+    float LandscapeDryWeight = 0.0f;
+};
+
+USTRUCT( BlueprintType )
 struct FRTPSVegetationCell
 {
-	GENERATED_BODY()
+    GENERATED_BODY()
 
-	UPROPERTY(BlueprintReadOnly, Category = "Vegetation")
-	FIntPoint Coordinates = FIntPoint::ZeroValue;
+#pragma region Distribution
 
-	UPROPERTY(BlueprintReadOnly, Category = "Vegetation")
-	int32 InstanceCount = 0;
+    UPROPERTY( BlueprintReadOnly, Category = "Vegetation" )
+    FIntPoint Coordinates = FIntPoint::ZeroValue;
 
-	UPROPERTY(BlueprintReadOnly, Category = "Vegetation")
-	int32 StumpCount = 0;
+    UPROPERTY( BlueprintReadOnly, Category = "Vegetation" )
+    int32 InstanceCount = 0;
 
-	UPROPERTY(BlueprintReadOnly, Category = "Vegetation")
-	float Moisture = 1.0f;
+    UPROPERTY( BlueprintReadOnly, Category = "Vegetation" )
+    int32 StumpCount = 0;
 
-	/** Total fuel in blade units. Each intact blade has one unit. */
-	UPROPERTY(BlueprintReadOnly, Category = "Vegetation")
-	float Fuel = 0.0f;
+#pragma endregion
 
-	UPROPERTY(BlueprintReadOnly, Category = "Vegetation")
-	float StumpFuel = 0.0f;
+#pragma region Combustion
 
-	UPROPERTY(BlueprintReadOnly, Category = "Vegetation")
-	bool bStumpsBurning = false;
+    UPROPERTY( BlueprintReadOnly, Category = "Vegetation" )
+    float Moisture = 1.0f;
 
-	UPROPERTY(BlueprintReadOnly, Category = "Vegetation")
-	bool bBurning = false;
+    /** Total fuel in blade units. Each intact blade has one unit. */
+    UPROPERTY( BlueprintReadOnly, Category = "Vegetation" )
+    float Fuel = 0.0f;
 
-	UPROPERTY(BlueprintReadOnly, Category = "Vegetation")
-	bool bBurnt = false;
+    UPROPERTY( BlueprintReadOnly, Category = "Vegetation" )
+    float StumpFuel = 0.0f;
 
-	UPROPERTY(BlueprintReadOnly, Category = "Vegetation")
-	float BurnProgress = 0.0f;
+    UPROPERTY( BlueprintReadOnly, Category = "Vegetation" )
+    bool bStumpsBurning = false;
+
+    UPROPERTY( BlueprintReadOnly, Category = "Vegetation" )
+    bool bBurning = false;
+
+    UPROPERTY( BlueprintReadOnly, Category = "Vegetation" )
+    bool bBurnt = false;
+
+    UPROPERTY( BlueprintReadOnly, Category = "Vegetation" )
+    float BurnProgress = 0.0f;
+
+#pragma endregion
 };
 
 UCLASS()
 class URTPSVegetationGridSubsystem : public UWorldSubsystem
 {
-	GENERATED_BODY()
+    GENERATED_BODY()
 
 public:
-	void Initialize(FSubsystemCollectionBase& Collection) override;
-	void Deinitialize() override;
-	void OnWorldBeginPlay(UWorld& InWorld) override;
+#pragma region Lifecycle
 
-	UFUNCTION(BlueprintCallable, Category = "Vegetation")
-	FRTPSVegetationCell GetCellAtLocation(FVector WorldLocation);
+    void Initialize( FSubsystemCollectionBase& Collection ) override;
+    void Deinitialize() override;
+    void OnWorldBeginPlay( UWorld& InWorld ) override;
 
-	UFUNCTION(BlueprintCallable, Category = "Vegetation")
-	void SetCellMoisture(FVector WorldLocation, float Moisture);
+#pragma endregion
 
-	UFUNCTION(BlueprintCallable, Category = "Vegetation")
-	void DrawCell(FVector WorldLocation, float Duration = 2.0f);
+public:
+#pragma region Cell Query
 
-	/** Applies an ignition source to the vegetation cell at this location. */
-	UFUNCTION(BlueprintCallable, Category = "Vegetation|Fire")
-	bool TryIgniteCell(FVector WorldLocation);
+    UFUNCTION( BlueprintCallable, Category = "Vegetation" )
+    FRTPSVegetationCell GetCellAtLocation( FVector WorldLocation );
 
-	float GetCellMoisture(FVector WorldLocation, float DefaultMoisture) const;
-	void InvalidateDistribution() { ++DistributionRevision; }
-	static const UMaterialInterface* GetGrassMaterial(const UInstancedStaticMeshComponent& Component);
-	bool IsBurnt(FVector WorldLocation) const;
-	TArray<UInstancedStaticMeshComponent*> QueryGrassComponents(const FBox2D& Region);
-	void RememberCut(FVector Root, float RemainingFraction);
-	static FIntPoint CellCoordinates(FVector WorldLocation);
+    UFUNCTION( BlueprintCallable, Category = "Vegetation" )
+    FRTPSGrassMapSample GetGrassMapSample( FVector WorldLocation );
+
+    void AddLandscapeGrassData( ARTPSGrassLandscapeData& Data );
+    void RemoveLandscapeGrassData( ARTPSGrassLandscapeData& Data );
+
+#pragma endregion
+
+public:
+#pragma region Moisture
+
+    UFUNCTION( BlueprintCallable, Category = "Vegetation" )
+    void SetCellMoisture( FVector WorldLocation, float Moisture );
+
+    float GetCellMoisture(
+        FVector WorldLocation,
+        float DefaultMoisture ) const;
+
+#pragma endregion
+
+public:
+#pragma region Fire
+
+    /** Applies an ignition source to the vegetation cell at this location. */
+    UFUNCTION( BlueprintCallable, Category = "Vegetation|Fire" )
+    bool TryIgniteCell( FVector WorldLocation );
+
+    bool IsBurnt( FVector WorldLocation ) const;
+
+#pragma endregion
+
+public:
+#pragma region Grass Distribution
+
+    TArray<int32> QueryGrassRoots(UInstancedStaticMeshComponent& Component, const FBox& Bounds) const;
+
+    void InvalidateDistribution() { ++DistributionRevision; }
+
+    static const UMaterialInterface* GetGrassMaterial(
+        const UInstancedStaticMeshComponent& Component );
+
+    TArray<UInstancedStaticMeshComponent*> QueryGrassComponents(
+        const FBox2D& Region );
+
+#pragma endregion
+
+public:
+#pragma region Grass Cut
+
+    void RememberCut( FVector Root, float RemainingFraction );
+
+#pragma endregion
+
+public:
+#pragma region Grid Coordinates
+
+    static FIntPoint CellCoordinates( FVector WorldLocation );
+
+#pragma endregion
+
+public:
+#pragma region Debug
+
+    UFUNCTION( BlueprintCallable, Category = "Vegetation" )
+    void DrawCell( FVector WorldLocation, float Duration = 2.0f );
+
+    UFUNCTION( BlueprintPure,
+        Category = "Vegetation|Fire",
+        meta = ( DevelopmentOnly ) )
+    float SampleBurntGround( FVector WorldLocation ) const;
+
+#pragma endregion
 
 private:
-	static constexpr double VegetationCellSizeCm = 100.0;
-	static FIntPoint ChunkCoordinates(FVector2D Location);
+#pragma region Internal Types
 
-	struct FCellFire
-	{
-		float FuelFraction = 1.0f;
-		float FuelFractionPerSecond = 0.0f;
-		double IgnitedAt = 0.0;
-		bool bConsumesGrass = false;
-		TOptional<FIntPoint> SpreadFrom;
-		bool bBurnt = false;
-	};
+    struct FBurntGroundTile
+    {
+        TArray<FColor> Pixels;
+        TArray<float> Coverage;
 
-	TMap<FIntPoint, FCellFire> FireStates;
-	TSet<FIntPoint> BurningCells;
-	FTimerHandle FireTimer;
-	double LastFireTick = 0.0;
-	bool TryIgniteCell(FVector WorldLocation, TOptional<FIntPoint> SpreadFrom);
-	void UpdateFire();
-	void ApplyBurntAppearance(FIntPoint Coordinates);
-	void MarkBurntInstance(UInstancedStaticMeshComponent& Component, int32 Index);
-	UPROPERTY(Transient)
-	TObjectPtr<UNiagaraSystem> VegetationFireSystem;
+        TWeakObjectPtr<UTexture2D> Texture;
+        TWeakObjectPtr<UDecalComponent> Decal;
 
-	UNiagaraComponent* SpawnVegetationFire(const FVector& Location) const;
-	void UpdateFireEffect(const FRTPSVegetationCell& Cell);
-	void UpdateVisibleFireEffects();
-	void UpdateDistantFireEffects(TSet<FIntPoint> DistantCells, const FVector& Eye);
-	void StopFireEffect(FIntPoint Coordinates);
-	void StampBurntGround(FVector Root);
-	void UpdateBurntGroundMasks();
+        double MinZ = TNumericLimits<double>::Max();
+        double MaxZ = TNumericLimits<double>::Lowest();
+    };
 
-	struct FBurntGroundTile
-	{
-		TArray<FColor> Pixels;
-		TWeakObjectPtr<UTexture2D> Texture;
-		TWeakObjectPtr<UDecalComponent> Decal;
-		double MinZ = TNumericLimits<double>::Max();
-		double MaxZ = TNumericLimits<double>::Lowest();
-	};
-	TMap<FIntPoint, FBurntGroundTile> BurntGroundTiles;
-	TSet<FIntPoint> DirtyBurntGroundTiles;
-	FVector GetFireVisualLocation(FIntPoint Coordinates) const;
-	FVector GetFireWind() const;
+    struct FCachedGrassDistribution
+    {
+        int32 InstanceCount = 0;
+        int32 StumpCount = 0;
+        float Fuel = 0.0f;
+        float StumpFuel = 0.0f;
 
-	TMap<FIntPoint, TWeakObjectPtr<UNiagaraComponent>> FireEffects;
-	TMap<FIntPoint, TWeakObjectPtr<UNiagaraComponent>> DistantFireEffects;
+        double GroundZ = 0.0;
+        uint64 Revision = 0;
+    };
 
-	struct FCachedCell
-	{
-		FRTPSVegetationCell State;
-		double GroundZ = 0.0;
-		uint64 Revision = 0;
-	};
+    struct FCutRoot
+    {
+        double CutTime;
+        float RemainingFraction;
+    };
 
-	TMap<FIntPoint, FCachedCell> Cells;
-	TMap<FIntPoint, float> MoistureOverrides;
-	uint64 DistributionRevision = 1;
-	FDelegateHandle IndexUpdates;
-	FDelegateHandle LevelAdded;
-	FDelegateHandle LevelRemoved;
-	FTimerHandle RestoreTimer;
-	bool bSpatialIndexDirty = true;
-	TMap<FIntPoint, TArray<TWeakObjectPtr<UInstancedStaticMeshComponent>>> GrassChunks;
-	TSet<TWeakObjectPtr<UInstancedStaticMeshComponent>> PendingRestore;
+#pragma endregion
 
-	struct FCutRoot
-	{
-		double CutTime;
-		float RemainingFraction;
-	};
-	TMap<FIntPoint, TMap<FIntVector, FCutRoot>> CutChunks;
-	void RestoreGeneratedGrass();
-	void QueueGrassRestore(UInstancedStaticMeshComponent* Component);
-	void OnLevelAdded(ULevel* Level, UWorld* World);
-	void OnLevelRemoved(ULevel* Level, UWorld* World);
+private:
+#pragma region Grid Coordinates
 
-	void OnIndexUpdated(UInstancedStaticMeshComponent* Component,
-		TArrayView<const FInstancedStaticMeshDelegates::FInstanceIndexUpdateData> Updates);
+    static FIntPoint ChunkCoordinates( FVector2D Location );
+
+#pragma endregion
+
+private:
+#pragma region Grass Map
+
+    friend class FRTPSGrassMapNeighborhoodTest;
+
+    const FCachedGrassDistribution& GetCachedGrassDistribution( const FIntPoint& Coordinates );
+    static ERTPSGrassType ClassifyGrass( float Moisture );
+    bool IsPCGExecuting() const;
+    void PopulateGrassMapCell( const FIntPoint& Coordinates, float DefaultMoisture, bool bPCGExecuting );
+    void PopulateGrassMapNeighborhood( const FIntPoint& Coordinates, float DefaultMoisture, bool bPCGExecuting );
+
+    struct FPCGGrassCell
+    {
+        ERTPSGrassType Type = ERTPSGrassType::None;
+        double GroundZ = 0.0;
+        int32 RootCount = 0;
+        ERTPSGrassDataSource Source = ERTPSGrassDataSource::PCG;
+
+        void Add( ERTPSGrassType InType, double InGroundZ, int32 InRootCount,
+            ERTPSGrassDataSource InSource = ERTPSGrassDataSource::PCG );
+    };
+
+    struct FPCGGrassSource
+    {
+        TMap<FIntPoint, FPCGGrassCell> Cells;
+        FBox2D GrassBounds = FBox2D( ForceInit );
+        bool bAwaitingGeneration = false;
+    };
+
+    void TrackPCGGrassSource( UPCGComponent& PCG );
+    void UntrackPCGGrassSource( UPCGComponent& PCG );
+    void RefreshPCGGrassSource( UPCGComponent* PCG );
+    void InvalidatePCGGrassSource( UPCGComponent* PCG );
+    bool GetAuthoredGrassCell( const FIntPoint& Coordinates, FPCGGrassCell& OutCell ) const;
+    const ARTPSGrassLandscapeData* GetLandscapeGrassWeights(
+        const FIntPoint& Coordinates, FRTPSGrassLayerWeights& Weights ) const;
+    static TOptional<ERTPSGrassType> ResolveLandscapeGrassType( const FRTPSGrassLayerWeights& Weights );
+
+#pragma endregion
+
+private:
+#pragma region Fire Integration
+
+    void UpdateFire();
+
+    struct FRootIndex
+    {
+        TMap<FIntPoint, TArray<int32>> Cells;
+        TArray<FIntPoint> Keys;
+        FTransform Transform;
+    };
+    TMap<TWeakObjectPtr<UInstancedStaticMeshComponent>, FRootIndex> RootIndices;
+    void UpdateRootIndices(UInstancedStaticMeshComponent& Component,
+        TArrayView<const FInstancedStaticMeshDelegates::FInstanceIndexUpdateData> Updates);
+
+    UPROPERTY(Transient)
+    TObjectPtr<UTexture2D> FireStateTexture;
+    UPROPERTY(Transient)
+    TMap<TObjectPtr<UMaterialInterface>, TObjectPtr<class UMaterialInstanceDynamic>> FireMaterials;
+    void BindFireState(UInstancedStaticMeshComponent& Component);
+    bool WriteFireState(FIntPoint Coordinates, bool bConsumed);
+    void QueueConsumed(FIntPoint Coordinates);
+    void FlushConsumed();
+    FTimerHandle ConsumptionTimer;
+    TMap<TWeakObjectPtr<UInstancedStaticMeshComponent>, TSet<FIntPoint>> PendingConsumption;
+
+    void ApplyBurntAppearance( FIntPoint Coordinates, const FRTPSGrassStateCell& State );
+
+    void ApplyGrassInstanceUpdates(
+        UInstancedStaticMeshComponent& Component,
+        const TMap<int32, FRTPSGrassRenderCell>& Updates );
+
+#pragma endregion
+
+private:
+#pragma region Fire Effects
+
+    void UpdateVisibleFireEffects( const FVector& WorldWind );
+
+#pragma endregion
+
+private:
+#pragma region Burnt Ground
+
+    FVector GetBurntGroundStampLocation( FIntPoint Coordinates ) const;
+
+    void StampBurntGround(
+        FVector Center,
+        const FRTPSGrassStateCell& State,
+        float PreviousProgress );
+
+    void UpdateBurntGroundMasks();
+
+#pragma endregion
+
+private:
+#pragma region Environment
+
+    float GetDefaultGrassMoisture() const;
+    FVector GetFireWind() const;
+
+#pragma endregion
+
+private:
+#pragma region Grass Restoration
+
+    void RestoreGeneratedGrass();
+    void ScheduleGrassRestore();
+    bool IsGrassRestorePending( const FIntPoint& Coordinates ) const;
+
+    void QueueGrassRestore(
+        UInstancedStaticMeshComponent* Component );
+
+#pragma endregion
+
+private:
+#pragma region Event Callbacks
+
+    void OnLevelAdded( ULevel* Level, UWorld* World );
+
+    void OnLevelRemoved( ULevel* Level, UWorld* World );
+
+    void OnIndexUpdated(
+        UInstancedStaticMeshComponent* Component,
+        TArrayView<const FInstancedStaticMeshDelegates::FInstanceIndexUpdateData> Updates );
+
+#pragma endregion
+
+private:
+#pragma region Grass System
+
+    FRTPSGrassMap GrassMap;
+    TMap<TWeakObjectPtr<UPCGComponent>, FPCGGrassSource> PCGGrassSources;
+    TSet<TWeakObjectPtr<ARTPSGrassLandscapeData>> LandscapeGrassSources;
+    mutable TMap<FString, TSet<FString>> ReportedLandscapeWeightConflicts;
+    // The world applies fire transitions as they happen instead of consuming a dirty-cell batch.
+    FRTPSGrassState GrassState{ /* bInTrackDirtyCells */ false };
+
+    FRTPSGrassFire GrassFire{ GrassMap, GrassState };
+
+    FRTPSGrassFireEffectManager GrassFireEffectManager;
+
+#pragma endregion
+
+private:
+#pragma region Data
+
+#pragma region Fire Timing
+
+    FTimerHandle FireTimer;
+
+#pragma endregion
+
+#pragma region Fire Effects Data
+
+    UPROPERTY( Transient )
+    TObjectPtr<UNiagaraSystem> VegetationFireSystem;
+
+#pragma endregion
+
+#pragma region Burnt Ground Data
+
+    TMap<FIntPoint, FBurntGroundTile> BurntGroundTiles;
+    TSet<FIntPoint> DirtyBurntGroundTiles;
+
+#pragma endregion
+
+#pragma region Cell Cache
+
+    TMap<FIntPoint, FCachedGrassDistribution> GrassDistribution;
+    TMap<FIntPoint, float> MoistureOverrides;
+
+    uint64 DistributionRevision = 1;
+
+#pragma endregion
+
+#pragma region Spatial Index
+
+    bool bSpatialIndexDirty = true;
+
+    TMap<FIntPoint, TArray<TWeakObjectPtr<UInstancedStaticMeshComponent>>> GrassChunks;
+
+#pragma endregion
+
+#pragma region Grass Restoration Data
+
+    FTimerHandle RestoreTimer;
+
+    TSet<TWeakObjectPtr<UInstancedStaticMeshComponent>> PendingRestore;
+
+#pragma endregion
+
+#pragma region Grass Cut Data
+
+    TMap<FIntPoint, TMap<FIntVector, FCutRoot>> CutChunks;
+
+#pragma endregion
+
+#pragma region Delegate Handles
+
+    FDelegateHandle IndexUpdates;
+    FDelegateHandle LevelAdded;
+    FDelegateHandle LevelRemoved;
+
+#pragma endregion
+
+#pragma endregion
 };

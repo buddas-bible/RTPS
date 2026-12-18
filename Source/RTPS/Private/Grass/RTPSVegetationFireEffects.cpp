@@ -3,17 +3,19 @@
 #include "Components/DecalComponent.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
+#include "Grass/RTPSGrassFireEffects.h"
+#include "Grass/RTPSGrassLandscapeData.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetMaterialLibrary.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Misc/App.h"
-#include "NiagaraComponent.h"
-#include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
-#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "PCGComponent.h"
+#include "UObject/UObjectIterator.h"
 
 namespace
 {
@@ -21,22 +23,49 @@ constexpr int32 BurntTilePixels = 128;
 constexpr int32 BurntMaskPixels = BurntTilePixels + 2;
 constexpr double BurntTileSize = 800.0;
 constexpr double BurntPixelSize = BurntTileSize / BurntTilePixels;
-constexpr double BurntRootRadius = 32.0;
+constexpr double BurntInnerHalfSize = 23.0;
+constexpr double BurntEdgeRadius = 43.0;
+constexpr double BurntEdgeVariation = 5.0;
+constexpr double BurntStampRadius = BurntInnerHalfSize + BurntEdgeRadius + BurntEdgeVariation;
 
+// 주어진 좌표에서 탄 흔적 타일의 좌표를 계산하여 반환
 FIntPoint BurntTileAt(FVector2D XY)
 {
 	return FIntPoint(FMath::FloorToInt(XY.X / BurntTileSize), FMath::FloorToInt(XY.Y / BurntTileSize));
 }
 }
 
+// 월드가 시작될 때 호출되는 함수
+// 화재 효과를 위한 Niagara 시스템을 로드하고, 필요 시 컴파일을 완료
 void URTPSVegetationGridSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 {
 	Super::OnWorldBeginPlay(InWorld);
+	for (ARTPSGrassLandscapeData* Data : TActorRange<ARTPSGrassLandscapeData>(&InWorld))
+	{
+		AddLandscapeGrassData(*Data);
+	}
+	for (UPCGComponent* PCG : TObjectRange<UPCGComponent>())
+	{
+		if (IsValid(PCG) && PCG->GetWorld() == &InWorld)
+		{
+			if (!LandscapeGrassSources.IsEmpty() && PCGGrassSources.Contains(PCG)
+				&& PCG->bGenerated && !PCG->IsGenerating() && !PCG->IsCleaningUp())
+			{
+				RefreshPCGGrassSource(PCG);
+			}
+			else
+			{
+				TrackPCGGrassSource(*PCG);
+			}
+		}
+	}
 	if (!FApp::CanEverRender() || InWorld.IsNetMode(NM_DedicatedServer))
 	{
 		return;
 	}
 
+	// 화재 효과를 위한 Niagara 시스템을 로드합니다.
+	GrassFireEffectManager.SetVisualMode(ERTPSGrassFireVisualMode::ScaledFlameSize);
 	VegetationFireSystem = LoadObject<UNiagaraSystem>(nullptr,
 		TEXT("/Game/Materials/VegetationFire/NS_VegetationFire.NS_VegetationFire"));
 #if WITH_EDITOR
@@ -48,225 +77,69 @@ void URTPSVegetationGridSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 #endif
 }
 
-UNiagaraComponent* URTPSVegetationGridSubsystem::SpawnVegetationFire(const FVector& Location) const
-{
-	return VegetationFireSystem ? UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), VegetationFireSystem,
-		Location, FRotator::ZeroRotator, FVector::OneVector, false, false, ENCPoolMethod::None, false) : nullptr;
-}
-
-void URTPSVegetationGridSubsystem::UpdateVisibleFireEffects()
-{
-	const APlayerController* Player = GetWorld()->GetFirstPlayerController();
-	if (!Player || GetWorld()->GetNetMode() == NM_DedicatedServer)
-	{
-		return;
-	}
-	constexpr int32 MaxVisibleFireEffects = 24;
-	constexpr double FireVisualRangeCm = 3500.0;
-	constexpr double DistantFireRangeCm = 12000.0;
-	const FVector Eye = Player->GetFocalLocation();
-	TArray<FIntPoint> Visible;
-	TSet<FIntPoint> Distant;
-	for (const FIntPoint Coordinates : BurningCells)
-	{
-		const double DistanceSquared = FVector::DistSquaredXY(Eye, GetFireVisualLocation(Coordinates));
-		if (DistanceSquared <= FMath::Square(FireVisualRangeCm))
-		{
-			Visible.Add(Coordinates);
-		}
-		else if (DistanceSquared <= FMath::Square(DistantFireRangeCm))
-		{
-			Distant.Add(Coordinates);
-		}
-	}
-	if (Visible.Num() > MaxVisibleFireEffects)
-	{
-		Visible.Sort([&](FIntPoint A, FIntPoint B)
-		{
-			return FVector::DistSquaredXY(Eye, GetFireVisualLocation(A))
-				< FVector::DistSquaredXY(Eye, GetFireVisualLocation(B));
-		});
-		Visible.SetNum(MaxVisibleFireEffects, EAllowShrinking::No);
-	}
-	TArray<FIntPoint> Existing;
-	FireEffects.GenerateKeyArray(Existing);
-	for (const FIntPoint Coordinates : Existing)
-	{
-		if (!Visible.Contains(Coordinates))
-		{
-			StopFireEffect(Coordinates);
-		}
-	}
-	for (const FIntPoint Coordinates : Visible)
-	{
-		UpdateFireEffect(GetCellAtLocation(GetFireVisualLocation(Coordinates)));
-	}
-	UpdateDistantFireEffects(MoveTemp(Distant), Eye);
-}
-
-void URTPSVegetationGridSubsystem::UpdateDistantFireEffects(TSet<FIntPoint> DistantCells, const FVector& Eye)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(RTPS_UpdateDistantFireEffects);
-	constexpr int32 MaxDistantEffects = 8;
-	constexpr int32 GroupTileSize = 8;
-	const FIntPoint Neighbors[] = { {1, 0}, {-1, 0}, {0, 1}, {0, -1} };
-	const auto TileFor = [](FIntPoint Cell)
-	{
-		return FIntPoint(FMath::FloorToInt(static_cast<double>(Cell.X) / GroupTileSize),
-			FMath::FloorToInt(static_cast<double>(Cell.Y) / GroupTileSize));
-	};
-	struct FFireGroup
-	{
-		FIntPoint Key;
-		FVector Location;
-		double Scale;
-	};
-	TArray<FFireGroup> Groups;
-	TArray<FIntPoint> Queue;
-	while (!DistantCells.IsEmpty())
-	{
-		const FIntPoint Seed = *DistantCells.CreateConstIterator();
-		const FIntPoint Tile = TileFor(Seed);
-		DistantCells.Remove(Seed);
-		Queue.Reset();
-		Queue.Add(Seed);
-		FIntPoint Key = Seed;
-		FVector PositionSum = FVector::ZeroVector;
-		for (int32 Index = 0; Index < Queue.Num(); ++Index)
-		{
-			const FIntPoint Cell = Queue[Index];
-			PositionSum += GetFireVisualLocation(Cell);
-			if (Cell.X < Key.X || (Cell.X == Key.X && Cell.Y < Key.Y))
-			{
-				Key = Cell;
-			}
-			for (const FIntPoint Offset : Neighbors)
-			{
-				const FIntPoint Neighbor = Cell + Offset;
-				if (TileFor(Neighbor) == Tile && DistantCells.Remove(Neighbor) > 0)
-				{
-					Queue.Add(Neighbor);
-				}
-			}
-		}
-		Groups.Add({Key, PositionSum / Queue.Num(),
-			FMath::Clamp(FMath::Sqrt(static_cast<double>(Queue.Num())), 1.0, 4.0)});
-	}
-
-	if (Groups.Num() > MaxDistantEffects)
-	{
-		Groups.Sort([&Eye](const FFireGroup& A, const FFireGroup& B)
-		{
-			return FVector::DistSquaredXY(Eye, A.Location) < FVector::DistSquaredXY(Eye, B.Location);
-		});
-		Groups.SetNum(MaxDistantEffects, EAllowShrinking::No);
-	}
-	for (auto It = DistantFireEffects.CreateIterator(); It; ++It)
-	{
-		if (!Groups.ContainsByPredicate([&It](const FFireGroup& Group) { return Group.Key == It.Key(); }))
-		{
-			if (UNiagaraComponent* Effect = It.Value().Get())
-			{
-				Effect->DestroyComponent();
-			}
-			It.RemoveCurrent();
-		}
-	}
-	for (const FFireGroup& Group : Groups)
-	{
-		UNiagaraComponent* Effect = DistantFireEffects.FindRef(Group.Key).Get();
-		if (!Effect)
-		{
-			Effect = SpawnVegetationFire(Group.Location);
-			if (!Effect)
-			{
-				continue;
-			}
-			Effect->ComponentTags.Add(TEXT("DistantVegetationFire"));
-			Effect->SetEmitterEnable(TEXT("Embers"), false);
-			Effect->SetVariableFloat(TEXT("User.FireIntensity"), 0.4f);
-			DistantFireEffects.Add(Group.Key, Effect);
-		}
-		Effect->SetWorldLocation(Group.Location);
-		Effect->SetWorldScale3D(FVector(Group.Scale, Group.Scale, FMath::Sqrt(Group.Scale)));
-		if (!Effect->IsActive())
-		{
-			Effect->Activate();
-		}
-	}
-}
-
-FVector URTPSVegetationGridSubsystem::GetFireVisualLocation(FIntPoint Coordinates) const
-{
-	return FVector((Coordinates.X + 0.5) * VegetationCellSizeCm,
-		(Coordinates.Y + 0.5) * VegetationCellSizeCm, Cells.FindChecked(Coordinates).GroundZ);
-}
-
-void URTPSVegetationGridSubsystem::UpdateFireEffect(const FRTPSVegetationCell& Cell)
+void URTPSVegetationGridSubsystem::UpdateVisibleFireEffects(const FVector& WorldWind)
 {
 	UWorld* World = GetWorld();
-	if (World->GetNetMode() == NM_DedicatedServer)
+	const APlayerController* Player = World->GetFirstPlayerController();
+	if (!FApp::CanEverRender() || !Player || World->IsNetMode(NM_DedicatedServer) || !VegetationFireSystem)
 	{
+		GrassFireEffectManager.Clear();
 		return;
 	}
 
-	UNiagaraComponent* Effect = FireEffects.FindRef(Cell.Coordinates).Get();
-	if (!Effect)
+	FRTPSGrassFireEffectSelection Selection;
+	FRTPSGrassFireEffects::SelectEffects(GrassMap, GrassFire, Player->GetFocalLocation(), Selection);
+	for (FRTPSGrassFireEffectCell& Effect : Selection.NearEffects)
 	{
-		Effect = SpawnVegetationFire(GetFireVisualLocation(Cell.Coordinates));
-		if (!Effect)
-		{
-			return;
-		}
-		FireEffects.Add(Cell.Coordinates, Effect);
+		const FRTPSVegetationCell Cell = GetCellAtLocation(Effect.Location);
+		const float Density = FMath::Min(Cell.Fuel / 32.0f, 1.0f);
+		const float MoistureAttenuation = FMath::Max(1.0f - Cell.Moisture, 0.25f);
+		Effect.IntensityScale = Density * MoistureAttenuation;
 	}
 
-	const float Density = FMath::Min(Cell.Fuel / 32.0f, 1.0f);
-	const float MoistureAttenuation = FMath::Max(1.0f - Cell.Moisture, 0.25f);
-	const float Intensity = Density * (1.0f - Cell.BurnProgress) * MoistureAttenuation;
-	Effect->SetVariableFloat(TEXT("User.FireIntensity"), Intensity);
-	Effect->SetVariableVec3(TEXT("User.WindVelocity"), 110.0 * GetFireWind());
-	if (!Effect->IsActive())
-	{
-		Effect->Activate();
-	}
+	GrassFireEffectManager.SetWindVelocity(110.0 * WorldWind);
+	GrassFireEffectManager.Update(*World, VegetationFireSystem, VegetationFireSystem, Selection);
 }
 
+FVector URTPSVegetationGridSubsystem::GetBurntGroundStampLocation(FIntPoint Coordinates) const
+{
+	const FVector2D Center = FRTPSGrassGrid::CellToWorldCenter( Coordinates );
+	const double GroundZ = GrassMap.FindCell( Coordinates )->GroundZ;
+
+	return FVector( Center.X, Center.Y, GroundZ );
+}
+
+// 바람의 방향과 세기를 가져와 벡터로 변환하여 반환
 FVector URTPSVegetationGridSubsystem::GetFireWind() const
 {
-	auto* Collection = FindObject<UMaterialParameterCollection>(
-		nullptr, TEXT("/Game/Materials/MPC_Wind.MPC_Wind"));
+	// 바람의 방향과 세기를 MPC에서 가져옴
+	auto* Collection = FindObject<UMaterialParameterCollection>( nullptr, TEXT( "/Game/Materials/MPC_Wind.MPC_Wind" ) );
 	if (!Collection)
 	{
 		return FVector::ZeroVector;
 	}
 
-	const FLinearColor Heading = UKismetMaterialLibrary::GetVectorParameterValue(
-		GetWorld(), Collection, TEXT("WindDirection"));
-	const float Strength = UKismetMaterialLibrary::GetScalarParameterValue(
-		GetWorld(), Collection, TEXT("WindStrength"));
+	// MPC에서 바람의 방향과 세기를 가져와 벡터로 변환
+	const FLinearColor Heading = UKismetMaterialLibrary::GetVectorParameterValue( GetWorld(), Collection, TEXT( "WindDirection" ) );
+	const float Strength = UKismetMaterialLibrary::GetScalarParameterValue( GetWorld(), Collection, TEXT( "WindStrength" ) );
+
+	// 바람의 방향과 세기를 기반으로 바람 벡터를 계산하여 반환
 	return FVector(Heading.R, Heading.G, 0.0).GetSafeNormal() * FMath::Max(Strength, 0.0f);
 }
 
-void URTPSVegetationGridSubsystem::StopFireEffect(FIntPoint Coordinates)
+void URTPSVegetationGridSubsystem::StampBurntGround(FVector Center, const FRTPSGrassStateCell& State, float PreviousProgress)
 {
-	TWeakObjectPtr<UNiagaraComponent> Effect;
-	if (FireEffects.RemoveAndCopyValue(Coordinates, Effect) && Effect.IsValid())
-	{
-		Effect->DestroyComponent();
-	}
-}
-
-void URTPSVegetationGridSubsystem::StampBurntGround(FVector Root)
-{
-	if (GetWorld()->GetNetMode() == NM_DedicatedServer)
+	if (!FApp::CanEverRender() || GetWorld()->GetNetMode() == NM_DedicatedServer)
 	{
 		return;
 	}
 
-	const FVector2D XY(Root.X, Root.Y);
+	// Add only this update's contribution so neighboring cells blend without reapplying old scorch.
+	const double Strength = (State.IgnitionType == ERTPSGrassType::Dry ? 1.0 : 0.52) *
+		(FMath::SmoothStep(0.0f, 1.0f, State.BurnProgress) - FMath::SmoothStep(0.0f, 1.0f, PreviousProgress));
+	const FVector2D XY(Center);
 	// Stamp across tile edges, including the texture's one-texel filtering border.
-	const FVector2D Extent(BurntRootRadius + BurntPixelSize);
+	const FVector2D Extent(BurntStampRadius + BurntPixelSize);
 	const FIntPoint First = BurntTileAt(XY - Extent);
 	const FIntPoint Last = BurntTileAt(XY + Extent);
 	for (int32 Y = First.Y; Y <= Last.Y; ++Y)
@@ -275,12 +148,12 @@ void URTPSVegetationGridSubsystem::StampBurntGround(FVector Root)
 		{
 			const FIntPoint Key(X, Y);
 			const FVector2D TileOrigin(X * BurntTileSize, Y * BurntTileSize);
-			const FVector2D Center = (XY - TileOrigin) / BurntPixelSize + FVector2D(0.5);
-			const double Radius = BurntRootRadius / BurntPixelSize;
-			const int32 MinX = FMath::Max(0, FMath::FloorToInt(Center.X - Radius));
-			const int32 MinY = FMath::Max(0, FMath::FloorToInt(Center.Y - Radius));
-			const int32 MaxX = FMath::Min(BurntMaskPixels - 1, FMath::CeilToInt(Center.X + Radius));
-			const int32 MaxY = FMath::Min(BurntMaskPixels - 1, FMath::CeilToInt(Center.Y + Radius));
+			const FVector2D PixelCenter = (XY - TileOrigin) / BurntPixelSize + FVector2D(0.5);
+			const double Radius = BurntStampRadius / BurntPixelSize;
+			const int32 MinX = FMath::Max(0, FMath::FloorToInt(PixelCenter.X - Radius));
+			const int32 MinY = FMath::Max(0, FMath::FloorToInt(PixelCenter.Y - Radius));
+			const int32 MaxX = FMath::Min(BurntMaskPixels - 1, FMath::CeilToInt(PixelCenter.X + Radius));
+			const int32 MaxY = FMath::Min(BurntMaskPixels - 1, FMath::CeilToInt(PixelCenter.Y + Radius));
 
 			FBurntGroundTile* Tile = nullptr;
 			bool bChanged = false;
@@ -288,10 +161,17 @@ void URTPSVegetationGridSubsystem::StampBurntGround(FVector Root)
 			{
 				for (int32 Column = MinX; Column <= MaxX; ++Column)
 				{
-					const double Distance = FVector2D::Distance(FVector2D(Column, Row), Center);
-					const uint8 Coverage = static_cast<uint8>(FMath::RoundToInt(
-						255.0 * (1.0 - FMath::SmoothStep(Radius * 0.35, Radius, Distance))));
-					if (Coverage == 0)
+					const FVector2D Position = TileOrigin + (FVector2D(Column, Row) - FVector2D(0.5)) * BurntPixelSize;
+					const FVector2D Offset = Position - XY;
+					const FVector2D Corner(FMath::Max(0.0, FMath::Abs(Offset.X) - BurntInnerHalfSize),
+						FMath::Max(0.0, FMath::Abs(Offset.Y) - BurntInnerHalfSize));
+					const double Variation = BurntEdgeVariation *
+						(0.65 * FMath::Sin(Position.X * 0.116 + Position.Y * 0.057) +
+						 0.35 * FMath::Sin(Position.X * 0.071 - Position.Y * 0.173));
+					const double Edge = 1.0 - FMath::SmoothStep(5.0, BurntEdgeRadius, Corner.Size() + Variation);
+					const double FromIgnition = FMath::SmoothStep(8.0, 76.0, FVector2D::Distance(Position, State.IgnitionXY));
+					const float Added = static_cast<float>(Strength * Edge * (1.0 - 0.45 * FromIgnition));
+					if (Added <= 0.0f)
 					{
 						continue;
 					}
@@ -301,10 +181,15 @@ void URTPSVegetationGridSubsystem::StampBurntGround(FVector Root)
 						if (Tile->Pixels.IsEmpty())
 						{
 							Tile->Pixels.Init(FColor::Black, BurntMaskPixels * BurntMaskPixels);
+							Tile->Coverage.Init(0.0f, BurntMaskPixels * BurntMaskPixels);
 						}
 					}
-					FColor& Pixel = Tile->Pixels[Row * BurntMaskPixels + Column];
-					if (Coverage > Pixel.R)
+					const int32 PixelIndex = Row * BurntMaskPixels + Column;
+					float& Accumulated = Tile->Coverage[PixelIndex];
+					Accumulated = FMath::Min(1.0f, Accumulated + Added);
+					const uint8 Coverage = static_cast<uint8>(FMath::RoundToInt(255.0f * Accumulated));
+					FColor& Pixel = Tile->Pixels[PixelIndex];
+					if (Coverage != Pixel.R)
 					{
 						Pixel = FColor(Coverage, Coverage, Coverage);
 						bChanged = true;
@@ -313,12 +198,32 @@ void URTPSVegetationGridSubsystem::StampBurntGround(FVector Root)
 			}
 			if (bChanged)
 			{
-				Tile->MinZ = FMath::Min(Tile->MinZ, Root.Z);
-				Tile->MaxZ = FMath::Max(Tile->MaxZ, Root.Z);
+				Tile->MinZ = FMath::Min(Tile->MinZ, Center.Z);
+				Tile->MaxZ = FMath::Max(Tile->MaxZ, Center.Z);
 				DirtyBurntGroundTiles.Add(Key);
 			}
 		}
 	}
+}
+
+//
+float URTPSVegetationGridSubsystem::SampleBurntGround(FVector WorldLocation) const
+{
+	const FVector2D XY(WorldLocation);
+	const FIntPoint Key = BurntTileAt(XY);
+	const FBurntGroundTile* Tile = BurntGroundTiles.Find(Key);
+	if (!Tile)
+	{
+		return 0.0f;
+	}
+	const FVector2D Pixel = (XY - FVector2D(Key.X * BurntTileSize, Key.Y * BurntTileSize)) / BurntPixelSize + FVector2D(0.5);
+	const int32 X = FMath::FloorToInt(Pixel.X);
+	const int32 Y = FMath::FloorToInt(Pixel.Y);
+	const auto Read = [Tile](int32 Column, int32 Row) { return static_cast<float>(Tile->Pixels[Row * BurntMaskPixels + Column].R); };
+	const float U = static_cast<float>(Pixel.X - X);
+	const float V = static_cast<float>(Pixel.Y - Y);
+	return FMath::Lerp(FMath::Lerp(Read(X, Y), Read(X + 1, Y), U),
+		FMath::Lerp(Read(X, Y + 1), Read(X + 1, Y + 1), U), V) / 255.0f;
 }
 
 void URTPSVegetationGridSubsystem::UpdateBurntGroundMasks()

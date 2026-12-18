@@ -68,6 +68,9 @@ def check_colors(world, pieces, base_colors, tip_colors):
     assert len(base_colors) == len(tip_colors) == len(pieces), "missing particle colors"
     for piece, base, tip in zip(pieces, base_colors, tip_colors):
         material = components[piece["component"]].get_material(0)
+        # FireState binds a runtime texture on top of the authored palette.
+        while isinstance(material, u.MaterialInstanceDynamic):
+            material = material.get_editor_property("parent")
         if material not in palette:
             read = (u.MaterialEditingLibrary.get_material_instance_vector_parameter_value
                     if isinstance(material, u.MaterialInstanceConstant)

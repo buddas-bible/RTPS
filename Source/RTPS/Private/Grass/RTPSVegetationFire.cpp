@@ -2,56 +2,49 @@
 
 #include "Engine/World.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Grass/RTPSGrassRendering.h"
 #include "Grass/RTPSGrassStumpSubsystem.h"
 
 namespace
 {
-constexpr float VegetationFireUpdateSeconds = 0.25f;
-constexpr float VegetationSpreadDelaySeconds = 2.75f;
-constexpr float VegetationWindDelaySeconds = 0.5f;
-constexpr float VegetationBurnDurationSeconds = 4.0f;
-constexpr float VegetationDryMoistureLimit = 0.2f;
-constexpr float VegetationMinimumFuel = 0.0001f;
-constexpr int32 VegetationBurntChannel = 2;
-const FIntPoint VegetationFireNeighbors[] = {
-	FIntPoint(1, 0), FIntPoint(-1, 0), FIntPoint(0, 1), FIntPoint(0, -1)
-};
+
+constexpr float VegetationFireUpdateSeconds = 0.25f;	// 화재 업데이트 주기 (초 단위)
+
+}
+
+void URTPSVegetationGridSubsystem::PopulateGrassMapNeighborhood(
+	const FIntPoint& Coordinates, float DefaultMoisture, bool bPCGExecuting)
+{
+	PopulateGrassMapCell(Coordinates, DefaultMoisture, bPCGExecuting);
+	for (const FIntPoint& Offset : FRTPSGrassGrid::CardinalNeighbors)
+	{
+		PopulateGrassMapCell(Coordinates + Offset, DefaultMoisture, bPCGExecuting);
+	}
 }
 
 bool URTPSVegetationGridSubsystem::IsBurnt(FVector WorldLocation) const
 {
-	const FCellFire* Fire = FireStates.Find(CellCoordinates(WorldLocation));
-	return Fire && Fire->bBurnt;
+	const FRTPSGrassStateCell* State = GrassState.FindCell(CellCoordinates(WorldLocation));
+	return State && State->IsBurnt();
 }
 
 bool URTPSVegetationGridSubsystem::TryIgniteCell(FVector WorldLocation)
 {
-	return TryIgniteCell(WorldLocation, {});
-}
-
-bool URTPSVegetationGridSubsystem::TryIgniteCell(FVector WorldLocation, TOptional<FIntPoint> SpreadFrom)
-{
-	if (BurningCells.Contains(CellCoordinates(WorldLocation)) || IsBurnt(WorldLocation))
-	{
-		return false;
-	}
-	const FRTPSVegetationCell Cell = GetCellAtLocation(WorldLocation);
-	if (Cell.InstanceCount == 0 || Cell.Fuel <= VegetationMinimumFuel)
+	const FIntPoint Coordinates = CellCoordinates(WorldLocation);
+	if (GrassFire.IsBurning(Coordinates) || IsBurnt(WorldLocation))
 	{
 		return false;
 	}
 
-	const double Now = GetWorld()->GetTimeSeconds();
-	FCellFire& Fire = FireStates.FindOrAdd(Cell.Coordinates);
-	Fire.FuelFractionPerSecond = Fire.FuelFraction / VegetationBurnDurationSeconds;
-	Fire.IgnitedAt = Now;
-	Fire.bConsumesGrass = Cell.Moisture <= VegetationDryMoistureLimit;
-	Fire.SpreadFrom = SpreadFrom;
-	BurningCells.Add(Cell.Coordinates);
+	PopulateGrassMapNeighborhood(Coordinates, GetDefaultGrassMoisture(), IsPCGExecuting());
+	if (!GrassFire.TryIgniteCell(Coordinates, GetWorld()->GetTimeSeconds(), FVector2D(WorldLocation)))
+	{
+		return false;
+	}
+
 	FTimerManager& Timers = GetWorld()->GetTimerManager();
 	if (!Timers.IsTimerActive(FireTimer))
 	{
-		LastFireTick = Now;
 		Timers.SetTimer(FireTimer, this, &URTPSVegetationGridSubsystem::UpdateFire, VegetationFireUpdateSeconds, true);
 	}
 	return true;
@@ -59,87 +52,51 @@ bool URTPSVegetationGridSubsystem::TryIgniteCell(FVector WorldLocation, TOptiona
 
 void URTPSVegetationGridSubsystem::UpdateFire()
 {
-	const double Now = GetWorld()->GetTimeSeconds();
-	const double PreviousTick = LastFireTick;
-	LastFireTick = Now;
-	const FVector Wind = GetFireWind().GetClampedToMaxSize(1.0);
-	TMap<FIntPoint, FIntPoint> SpreadTargets;
-	const auto CellCenter = [](FIntPoint Coordinates)
-	{
-		return FVector((Coordinates.X + 0.5) * VegetationCellSizeCm,
-			(Coordinates.Y + 0.5) * VegetationCellSizeCm, 0.0);
-	};
-
-	for (auto It = BurningCells.CreateIterator(); It; ++It)
-	{
-		const FIntPoint Coordinates = *It;
-		FCellFire& Fire = FireStates.FindChecked(Coordinates);
-		const FRTPSVegetationCell Cell = GetCellAtLocation(CellCenter(Coordinates));
-		if (Cell.InstanceCount == 0 || Cell.Fuel <= VegetationMinimumFuel)
+	const float DefaultMoisture = GetDefaultGrassMoisture();
+	const bool bPCGExecuting = IsPCGExecuting();
+	const FVector WorldWind = GetFireWind();
+	GrassFire.UpdateTo(GetWorld()->GetTimeSeconds(), FVector2D(WorldWind),
+		[this, DefaultMoisture, bPCGExecuting](const FIntPoint& Coordinates)
 		{
-			StopFireEffect(Coordinates);
-			if (Cell.InstanceCount > 0)
+			PopulateGrassMapNeighborhood(Coordinates, DefaultMoisture, bPCGExecuting);
+		},
+		[this](const FIntPoint& Coordinates, const FRTPSGrassStateCell& State, float PreviousProgress)
+		{
+			if (State.BurnProgress > PreviousProgress)
 			{
-				Fire.bBurnt = true;
-				ApplyBurntAppearance(Coordinates);
+				StampBurntGround(GetBurntGroundStampLocation(Coordinates), State, PreviousProgress);
 			}
-			It.RemoveCurrent();
-			continue;
-		}
-
-		const float BurnSeconds = static_cast<float>(Now - FMath::Max(PreviousTick, Fire.IgnitedAt));
-		// Cutting and stump removal change the volume, but not how much of it has burned.
-		const float PreviousFraction = Fire.FuelFraction;
-		Fire.FuelFraction = FMath::Max(PreviousFraction - Fire.FuelFractionPerSecond * BurnSeconds, 0.0f);
-		if (PreviousFraction <= 0.0f || Cell.Fuel * (Fire.FuelFraction / PreviousFraction) <= VegetationMinimumFuel)
-		{
-			StopFireEffect(Coordinates);
-			Fire.bBurnt = true;
-			ApplyBurntAppearance(Coordinates);
-			It.RemoveCurrent();
-			continue;
-		}
-		// A child may burn, but cannot start the next hop while its source is still burning.
-		if (!Fire.bConsumesGrass || (Fire.SpreadFrom.IsSet() && BurningCells.Contains(Fire.SpreadFrom.GetValue())))
-		{
-			continue;
-		}
-		for (const FIntPoint& Offset : VegetationFireNeighbors)
-		{
-			const double Alignment = Wind.X * Offset.X + Wind.Y * Offset.Y;
-			const double SpreadDelay = VegetationSpreadDelaySeconds - VegetationWindDelaySeconds * Alignment;
-			if (Now - Fire.IgnitedAt >= SpreadDelay)
+			if (State.IsBurnt())
 			{
-				const FIntPoint Target = Coordinates + Offset;
-				const FIntPoint* Existing = SpreadTargets.Find(Target);
-				if (!Existing || Fire.IgnitedAt < FireStates.FindChecked(*Existing).IgnitedAt)
-				{
-					SpreadTargets.Add(Target, Coordinates);
-				}
+				ApplyBurntAppearance(Coordinates, State);
 			}
-		}
-	}
-
-	// Start new fires after the current update so they cannot spread again on this tick.
-	for (const TPair<FIntPoint, FIntPoint>& Spread : SpreadTargets)
-	{
-		TryIgniteCell(CellCenter(Spread.Key), Spread.Value);
-	}
+		});
 	UpdateBurntGroundMasks();
-	UpdateVisibleFireEffects();
-	if (BurningCells.IsEmpty())
+	UpdateVisibleFireEffects(WorldWind);
+	if (!GrassFire.HasBurningCells())
 	{
 		GetWorld()->GetTimerManager().ClearTimer(FireTimer);
 	}
 }
 
-void URTPSVegetationGridSubsystem::ApplyBurntAppearance(FIntPoint Coordinates)
+void URTPSVegetationGridSubsystem::ApplyBurntAppearance(FIntPoint Coordinates, const FRTPSGrassStateCell& State)
 {
-	const bool bConsumesGrass = FireStates.FindChecked(Coordinates).bConsumesGrass;
-	UWorld* World = GetWorld();
-	auto* Stumps = World->GetSubsystem<URTPSGrassStumpSubsystem>();
-	const FVector2D Min(Coordinates.X * VegetationCellSizeCm, Coordinates.Y * VegetationCellSizeCm);
-	const FVector2D Max = Min + FVector2D(VegetationCellSizeCm, VegetationCellSizeCm);
+	const TOptional<FRTPSGrassRenderCell> Update = FRTPSGrassRendering::ResolveFinalizedCell(&State);
+	if (!Update)
+	{
+		return;
+	}
+
+	if (WriteFireState(Coordinates, Update->bConsumed))
+    {
+        if (Update->bConsumed) QueueConsumed(Coordinates);
+        return;
+    }
+
+    UWorld* World = GetWorld();
+    const FVector2D Min = FRTPSGrassGrid::CellToWorldOrigin( Coordinates );
+	const FVector2D Max = Min + FVector2D( FRTPSGrassGrid::CellSizeCm );
+
 	for (UInstancedStaticMeshComponent* Component : QueryGrassComponents(FBox2D(Min, Max)))
 	{
 		if (!IsValid(Component) || Component->GetWorld() != World || !Component->IsRegistered()
@@ -147,14 +104,15 @@ void URTPSVegetationGridSubsystem::ApplyBurntAppearance(FIntPoint Coordinates)
 		{
 			continue;
 		}
+
 		const FBox Bounds = Component->Bounds.GetBox().ExpandBy(1.0);
 		const FBox Region(FVector(Min.X, Min.Y, Bounds.Min.Z), FVector(Max.X, Max.Y, Bounds.Max.Z));
 		if (!Bounds.Intersect(Region))
 		{
 			continue;
 		}
-		bool bChanged = false;
-		TArray<int32> Consumed;
+
+		TMap<int32, FRTPSGrassRenderCell> Updates;
 		for (const int32 Index : Component->GetInstancesOverlappingBox(Region, true))
 		{
 			FTransform Transform;
@@ -162,43 +120,27 @@ void URTPSVegetationGridSubsystem::ApplyBurntAppearance(FIntPoint Coordinates)
 			{
 				continue;
 			}
-			if (bConsumesGrass)
-			{
-				Consumed.Add(Index);
-				StampBurntGround(Transform.GetLocation());
-			}
-			else
-			{
-				MarkBurntInstance(*Component, Index);
-				bChanged = true;
-			}
+
+			Updates.Add(Index, Update.GetValue());
 		}
-		if (!Consumed.IsEmpty())
-		{
-			Stumps->RemoveGrassInstances(*Component, Consumed);
-		}
-		if (bChanged)
-		{
-			Component->MarkRenderStateDirty();
-		}
+		ApplyGrassInstanceUpdates(*Component, Updates);
 	}
 }
 
-void URTPSVegetationGridSubsystem::MarkBurntInstance(UInstancedStaticMeshComponent& Component, int32 Index)
+void URTPSVegetationGridSubsystem::ApplyGrassInstanceUpdates(
+	UInstancedStaticMeshComponent& Component, const TMap<int32, FRTPSGrassRenderCell>& Updates)
 {
-	if (Component.NumCustomDataFloats <= VegetationBurntChannel)
-	{
-		const int32 OldStride = Component.NumCustomDataFloats;
-		const TArray<float> OldData = Component.PerInstanceSMCustomData;
-		Component.SetNumCustomDataFloats(VegetationBurntChannel + 1);
-		for (int32 Instance = 0; OldStride > 0 && Instance < Component.GetInstanceCount(); ++Instance)
-		{
-			Component.SetCustomData(Instance, MakeArrayView(OldData.GetData() + Instance * OldStride, OldStride));
-		}
-	}
-	if (Component.PerInstanceSMCustomData[Index * Component.NumCustomDataFloats + VegetationBurntChannel] == 1.0f)
+	if (Updates.IsEmpty())
 	{
 		return;
 	}
-	Component.SetCustomDataValue(Index, VegetationBurntChannel, 1.0f, false);
+	URTPSGrassStumpSubsystem* Stumps = GetWorld()->GetSubsystem<URTPSGrassStumpSubsystem>();
+	const bool bApplied = FRTPSGrassRendering::ApplyFinalizedInstances(Component, Updates,
+		[&Component, Stumps](TArray<int32>& Consumed)
+		{
+			const int32 ExpectedCount = Component.GetInstanceCount() - Consumed.Num();
+			Stumps->RemoveGrassInstances(Component, Consumed);
+			return Component.GetInstanceCount() == ExpectedCount;
+		});
+	UE_CLOG(!bApplied, LogTemp, Warning, TEXT("Could not apply finalized grass appearance to %s"), *Component.GetPathName());
 }

@@ -128,20 +128,35 @@ float URTPSGrassStumpSubsystem::GetRemainingFraction(UInstancedStaticMeshCompone
 		? Stump->RemainingFraction : 1.0f;
 }
 
-void URTPSGrassStumpSubsystem::Track(UInstancedStaticMeshComponent* Component, int32 Index, float RemainingFraction, double CutTime)
+double URTPSGrassStumpSubsystem::GetFadeAlpha(double CutTime, double Now)
+{
+	return (Now - CutTime - StumpHoldSeconds) / StumpFadeSeconds;
+}
+
+bool URTPSGrassStumpSubsystem::ApplyFade(UInstancedStaticMeshComponent& Component, int32 Index, FStump& Stump, double Alpha)
+{
+	FTransform Smaller = Stump.Original;
+	Smaller.SetScale3D(Stump.Original.GetScale3D() * FMath::InterpEaseInOut(1.0, 0.01, Alpha, 2.0));
+	return Component.UpdateInstanceTransform(Index, Smaller, false, false, true)
+		&& Component.GetInstanceTransform(Index, Stump.Expected);
+}
+
+bool URTPSGrassStumpSubsystem::Track(UInstancedStaticMeshComponent* Component, int32 Index, float RemainingFraction,
+	double CutTime, double FadeAlpha)
 {
 	FTransform Original;
 	if (!Component->GetInstanceTransform(Index, Original))
 	{
-		return;
+		return false;
 	}
 	FComponentStumps& Batch = Pending.FindOrAdd(Component);
 	Batch.InstanceCount = Component->GetInstanceCount();
-	Batch.Stumps.Add(Index, {Original, Original, CutTime, RemainingFraction});
+	FStump& Stump = Batch.Stumps.Add(Index, {Original, Original, CutTime, RemainingFraction});
 	if (!GetWorld()->GetTimerManager().IsTimerActive(Timer))
 	{
 		GetWorld()->GetTimerManager().SetTimer(Timer, this, &URTPSGrassStumpSubsystem::UpdateStumps, UpdateInterval, true);
 	}
+	return FadeAlpha > 0.0 && ApplyFade(*Component, Index, Stump, FadeAlpha);
 }
 
 void URTPSGrassStumpSubsystem::UpdateStumps()
@@ -169,20 +184,14 @@ void URTPSGrassStumpSubsystem::UpdateStumps()
 				StumpIt.RemoveCurrent();
 				continue;
 			}
-			const double Alpha = (Now - Stump.CutTime - StumpHoldSeconds) / StumpFadeSeconds;
+			const double Alpha = GetFadeAlpha(Stump.CutTime, Now);
 			if (Alpha >= 1.0)
 			{
 				Expired.Add(Index);
 			}
 			else if (Alpha > 0.0)
 			{
-				FTransform Smaller = Stump.Original;
-				Smaller.SetScale3D(Stump.Original.GetScale3D() * FMath::InterpEaseInOut(1.0, 0.01, Alpha, 2.0));
-				if (Component->UpdateInstanceTransform(Index, Smaller, false, false, true))
-				{
-					Component->GetInstanceTransform(Index, Stump.Expected);
-					bScaled = true;
-				}
+				bScaled |= ApplyFade(*Component, Index, Stump, Alpha);
 			}
 		}
 

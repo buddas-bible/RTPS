@@ -8,6 +8,13 @@ import traceback
 from pathlib import Path
 
 import unreal as u
+import sys
+sys.path.insert(0, str(Path(u.Paths.convert_relative_path_to_full(u.Paths.project_dir())) / "Tools"))
+try:
+    from RTPSGrassFireProbe import build_probe, read_state
+finally:
+    sys.path.pop(0)
+
 
 
 output = Path(os.environ["RTPS_BURNT_VEGETATION_TEST_DIR"]) / "S10-result.json"
@@ -49,6 +56,10 @@ def check_tint(material):
         original, char, interpolator = inputs(blend)
         assert original and isinstance(interpolator, u.MaterialExpressionVertexInterpolator)
         [flag] = inputs(interpolator)
+        if isinstance(flag, u.MaterialExpressionCustom):
+            flag, state = inputs(flag)
+            assert isinstance(state, u.MaterialExpressionCustom)
+            assert "StateTex.Load" in state.get_editor_property("code")
         assert isinstance(flag, u.MaterialExpressionPerInstanceCustomData)
         assert flag.get_editor_property("data_index") == 2
         color = char.get_editor_property("constant")
@@ -104,6 +115,10 @@ def tick(_):
         if report["stage"] == "wait_for_pawn":
             report["stage"] = "ignition"
             grid = next(s for s in u.ObjectIterator(u.RTPSVegetationGridSubsystem) if s.get_outer() == world)
+            # Test the moisture fallback independently from the authored demo zones, only in PIE.
+            for data in list(u.ObjectIterator(u.RTPSGrassLandscapeData)):
+                if data.get_world() == world:
+                    data.destroy_actor()
             pos = pawn.get_actor_location()
             x, y = cell_key(pos)
             seed = u.Vector((x + 0.5) * 100, (y + 0.5) * 100, pos.z)
@@ -127,7 +142,12 @@ def tick(_):
             behind = normal + u.Vector(-100, 0, 0)
             grid.set_cell_moisture(behind, 0.15)
             for component in u.ObjectIterator(u.InstancedStaticMeshComponent):
-                if component.get_world() != world or grass not in component.get_materials():
+                if component.get_world() != world:
+                    continue
+                source = component.get_material(0)
+                while isinstance(source, u.MaterialInstanceDynamic):
+                    source = source.get_editor_property("parent")
+                if source != grass:
                     continue
                 for index in component.get_instances_overlapping_sphere(seed, 240.0, True):
                     key = cell_key(component.get_instance_transform(index, True).translation)
@@ -225,6 +245,15 @@ def tick(_):
         assert times["downwind"] + 0.5 < times["upwind"], times
         report["wind"]["after"] = {name: observe(grid, cell) for name, cell in wind_targets.items()}
         assert all(s["burnt"] and s["instances"] == 0 for s in report["wind"]["after"].values())
+        runtime = samples["normal"][0].get_material(0)
+        if isinstance(runtime, u.MaterialInstanceDynamic):
+            values = read_state(probe, world, runtime.get_texture_parameter_value("GrassFireState"),
+                                {"normal": normal, "direct": direct, "seed": seed})
+            report["fire_texels"] = values
+            assert values["seed"] > 0.99
+            for name in ("normal", "direct"):
+                assert abs(values[name] - 128 / 255) < 0.01, values
+                report["blades_after"][name]["burnt_channel"] = round(values[name] * 255) / 128
         normal_before = report["blades_before"]["normal"]
         normal_after = report["blades_after"]["normal"]
         report["normal_scale_ratio"] = normal_after["scale"] / normal_before["scale"]
@@ -259,6 +288,7 @@ try:
     report["stage"] = "wait_for_pawn"
     write()
     u.EditorPythonScripting.set_keep_python_script_alive(True)
+    probe = build_probe()
     levels.editor_request_begin_play()
     ticker = u.register_ticker_callback(tick, 0.10)
 except Exception:

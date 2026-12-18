@@ -101,14 +101,12 @@ struct FGrassShape
 		const FVector Tip(Height, 0.0, 0.0);
 		// Match the material's rest-length normalization for nearby blades.
 		const double RestLength = (2.0 * Tip.Size() + Mid.Size() + FVector::Distance(Mid, Tip)) / 3.0;
-		const double LengthScale = CentimetersPerBladeUnit * Transform.TransformVector(FVector::ForwardVector).Size() / RestLength;
+		const double ScaleX = FMath::Abs(Transform.GetScale3D().X);
+        const double LengthScale = CentimetersPerBladeUnit * ScaleX / RestLength;
+        const double RestTipDistance = Height * LengthScale * ScaleX;
+        if (RestTipDistance <= CutHeight) return false;
 		Curve = {Transform.GetLocation(), Transform.TransformPosition(Mid * LengthScale),
 			Transform.TransformPosition(Tip * LengthScale)};
-		const double RestTipDistance = FVector::Distance(Curve.P0, Curve.P2);
-		if (RestTipDistance <= CutHeight)
-		{
-			return false;
-		}
 		CutT = CutHeight / RestTipDistance;
 		return FMath::IsFinite(CutT);
 	}
@@ -159,7 +157,7 @@ int32 ARTPSCharacterPlayer::CaptureGrassCut()
 		const FGrassShape Shape(*Material);
 		const double VerticalExtent = FMath::Abs(Component->Bounds.Origin.Z - Center.Z) + Component->Bounds.BoxExtent.Z;
 		const FVector Extent(Radius, Radius, VerticalExtent + 1.0);
-		for (int32 Index : Component->GetInstancesOverlappingBox(FBox(Center - Extent, Center + Extent), true))
+		for (int32 Index : Grid->QueryGrassRoots(*Component, FBox(Center - Extent, Center + Extent)))
 		{
 			FTransform Transform;
 			if (!Component->GetInstanceTransform(Index, Transform, true)

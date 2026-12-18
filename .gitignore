@@ -49,3 +49,5 @@ Config/DefaultEditorPerProjectUserSettings.ini
 CLAUDE.md
 Run-Claude.bat
 docs/superpowers/
+# Python verification scripts
+__pycache__/

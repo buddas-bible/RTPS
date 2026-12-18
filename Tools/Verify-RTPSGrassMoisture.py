@@ -98,6 +98,9 @@ def read_palette(world, pieces, rows):
     error = 0.0
     for piece, base, tip in zip(pieces, *rows):
         material = components[piece["component"]].get_material(0)
+        # FireState binds a runtime texture on top of the authored palette.
+        while isinstance(material, u.MaterialInstanceDynamic):
+            material = material.get_editor_property("parent")
         if material not in palette:
             read = (materials.get_material_instance_vector_parameter_value if isinstance(material, u.MaterialInstanceConstant)
                     else materials.get_material_default_vector_parameter_value)

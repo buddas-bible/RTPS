@@ -85,6 +85,28 @@ S13은 화면 캡처 없이 두 빌드에서 같은 BezierGrassTest 대량 절�
 
 결과와 로그는 기본적으로 `C:/RTPS-G/<run_id>/`에 남습니다. `result.json`의 `result`는 `PASS` 또는 `FAIL`이고, 실패한 단계는 `stage`, 상세 원인은 `message`에서 확인할 수 있습니다. 종료 코드는 각각 0과 1입니다. 에디터 세션별 기본 대기 한도는 900초이며 `-EditorTimeoutSeconds`로 조정할 수 있습니다. 실행을 마치면 작업 트리를 정리합니다.
 
+## PCG 잔디 종류 지정
+
+Landscape의 PCG 컴포넌트에 `RTPS.Grass.Normal`, `RTPS.Grass.Dry`, `RTPS.Grass.None` 중 하나를 Component Tags에 넣고 그래프를 다시 생성합니다. 특정 Static Mesh Spawner 출력에만 종류를 지정하려면 해당 ISM 디스크립터의 Component Tags에 값을 넣습니다. 출력 태그가 PCG 컴포넌트 태그보다 우선합니다.
+
+GrassMap은 100cm 셀에 종류와 원본 뿌리 높이를 저장합니다. 여러 종류가 겹치면 `None`, `Normal`, `Dry` 순으로 적용하며, 선택된 종류의 가장 낮은 월드 Z를 사용합니다. `None` 태그는 장식용 인스턴스가 있어도 해당 셀의 발화를 막습니다. 태그가 없는 기존 구역은 현재 분포와 수분 0.2 기준을 사용합니다.
+
+`Tools/Verify-RTPSPCGGrassData.py`를 에디터의 `-ExecutePythonScript`로 실행하면 BezierGrassTest의 Landscape PCG 컴포넌트에 PIE 동안 태그를 지정해 검증합니다. 새 출력 디렉터리를 `RTPS_PCG_GRASS_DATA_TEST_DIR`에 지정하고 `-RTPSGrassCutJson=<출력 디렉터리>/cuts.jsonl`을 넘기면 `S09-PCG-result.json`에 종류·높이·절단·연소 상태와 실제 재생성 결과가 기록됩니다.
+
+### Landscape 레이어로 종류 지정
+
+Landscape의 Target Layers에 `Grass_Normal`과 `Grass_Dry`를 추가하고 각 Layer Info의 Blend Method를 `None`으로 지정해 독립적인 가중치로 페인팅합니다. 레벨에 `RTPSGrassLandscapeData` 액터를 배치하고 Landscape와 Bake Half Extent를 설정한 뒤 **Bake Landscape Weights**를 실행하고 저장합니다. 잔디 분류용 Edit Layer에 칠했다면 Bake Edit Layer에 그 이름을 지정합니다. 이 방식으로 지형 머티리얼의 색상과 독립적인 마스크를 만들 수 있습니다.
+
+100cm 셀 중심에서 기록한 두 가중치 중 0.5 이상인 큰 값을 사용합니다. 동률은 일반 잔디로 처리합니다. 명시적 PCG 태그가 가장 우선이며, 유효한 레이어 값이 없거나 두 값이 모두 0.5 미만이면 기존 수분 기준을 적용합니다. 레벨에 저장된 가중치는 최초 생성과 PCG 재생성에서 동일하게 사용됩니다. 페인팅 또는 베이크 영역을 바꾼 뒤 다시 베이크하고 저장합니다.
+
+베이크 영역은 최소 X·Y를 포함하고 최대 X·Y는 제외합니다. 베이크가 겹치면 `Bake Priority`가 높은 액터의 두 가중치를 함께 사용합니다. 우선순위가 같으면 레벨의 액터 경로 순서로 결정하고, 값이 다르면 액터 쌍당 한 번 경고를 남깁니다. 최고 우선순위의 베이크가 미페인트 상태라면 기존 수분 기준으로 판정합니다. PCG 정리부터 재생성된 잔디 상태의 복원까지 해당 영역의 신규 판정을 보류합니다.
+
+Landscape 검증을 실행하려면 위와 같은 실행에 `RTPS_VERIFY_LANDSCAPE_GRASS=1` 환경변수와 `-RTPSVerifyLandscapeGrass`를 추가합니다. 별도 검증 작업 트리에서 진행하며, 실제 Landscape 편집 레이어의 가중치와 PIE 판정, PCG 태그 우선순위, 재생성 결과를 `S09D-observation.json`에 남깁니다.
+
+`RTPS_VERIFY_GRASS_BOUNDARIES=1`을 함께 지정하면 `S09E-observation.json`에 양수·음수 셀과 청크 경계, 겹친 베이크 선택, 미페인트·범위 밖 판정, 실제 PCG 재생성 전후를 기록합니다. 마지막으로 임시 베이크를 제거해 같은 구역에서 기존 수분 기준이 적용되는지 확인합니다. 에디터 자동화 테스트 `RTPS.Grass.Map.NeighborhoodPopulation`에서도 베이크 등록 순서를 뒤집어 판정이 같은지 확인합니다.
+
+S09-F에서는 위 두 환경변수에 `RTPS_VERIFY_GRASS_FINAL=1`을 추가합니다. 베이크 범위를 이동해 같은 PCG 프록시에서 범위 밖에 실제 잔디가 있는 셀과 빈 셀을 구분합니다. PCG를 세 번 재생성하면서 인스턴스 수와 수분 기반 판정이 유지되는지 `S09E-observation.json`의 `cycles[].boundaries.outside_live`에서 확인합니다.
+
 ## CLI 런타임 검증
 
 Development 실행 파일을 `-RTPSRuntimeTestDir=<디렉터리>`로 실행하면 해당 디렉터리에 `events.jsonl`을 기록하고 `command.json`을 읽습니다. 실행마다 새 디렉터리를 사용합니다. 호스트와 참가자는 서로 다른 디렉터리를 사용합니다.

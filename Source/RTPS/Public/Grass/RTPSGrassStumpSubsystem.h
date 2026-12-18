@@ -16,7 +16,9 @@ public:
 	void Deinitialize() override;
 	bool Contains(UInstancedStaticMeshComponent* Component, int32 Index);
 	float GetRemainingFraction(UInstancedStaticMeshComponent* Component, int32 Index);
-	void Track(UInstancedStaticMeshComponent* Component, int32 Index, float RemainingFraction, double CutTime);
+	static double GetFadeAlpha(double CutTime, double Now);
+	bool Track(UInstancedStaticMeshComponent* Component, int32 Index, float RemainingFraction, double CutTime,
+		double FadeAlpha = 0.0);
 	bool RemoveGrassInstances(UInstancedStaticMeshComponent& Component, TArray<int32>& Indices);
 
 private:
@@ -39,6 +41,7 @@ private:
 	FDelegateHandle IndexUpdates;
 	bool bRemoving = false;
 
+	static bool ApplyFade(UInstancedStaticMeshComponent& Component, int32 Index, FStump& Stump, double Alpha);
 	void UpdateStumps();
 	void OnIndexUpdated(UInstancedStaticMeshComponent* Component,
 		TArrayView<const FInstancedStaticMeshDelegates::FInstanceIndexUpdateData> Updates);

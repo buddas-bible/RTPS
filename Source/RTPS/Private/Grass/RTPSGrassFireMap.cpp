@@ -2,6 +2,8 @@
 
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/Texture2D.h"
+#include "Grass/RTPSGrassLandscapeData.h"
+#include "PCGComponent.h"
 #include "Engine/World.h"
 #include "Grass/RTPSGrassStumpSubsystem.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -70,7 +72,7 @@ void URTPSVegetationGridSubsystem::UpdateRootIndices(UInstancedStaticMeshCompone
 
 void URTPSVegetationGridSubsystem::BindFireState(UInstancedStaticMeshComponent& Component)
 {
-    if (!FApp::CanEverRender() || GetWorld()->GetNetMode() == NM_DedicatedServer) return;
+    if (!GetWorld()->IsGameWorld() || !FApp::CanEverRender() || GetWorld()->GetNetMode() == NM_DedicatedServer) return;
     UMaterialInterface* Source = Component.GetMaterial(0);
     if (!Source) return;
     for (const auto& Pair : FireMaterials)
@@ -94,6 +96,14 @@ void URTPSVegetationGridSubsystem::BindFireState(UInstancedStaticMeshComponent& 
     {
         Material = UMaterialInstanceDynamic::Create(Source, this);
         Material->SetTextureParameterValue(TEXT("GrassFireState"), FireStateTexture);
+        if (GrassTypeTexture)
+        {
+            Material->SetTextureParameterValue(TEXT("GrassTypeMap"), GrassTypeTexture);
+        }
+        else
+        {
+            ScheduleGrassTypeRefresh();
+        }
         Material->SetScalarParameterValue(TEXT("GrassFireMapSize"), FireMapSize);
     }
     Component.SetMaterial(0, Material);
@@ -166,4 +176,130 @@ void URTPSVegetationGridSubsystem::FlushConsumed()
     {
         GetWorld()->GetTimerManager().SetTimer(ConsumptionTimer, this, &ThisClass::FlushConsumed, 0.05f, false);
     }
+}
+
+#if WITH_EDITOR
+bool URTPSVegetationGridSubsystem::RefreshGrassPreview(float)
+{
+    if (!LandscapeGrassSources.IsEmpty())
+    {
+        for (auto* PCG : TObjectRange<UPCGComponent>())
+        {
+            if (IsValid(PCG) && PCG->GetWorld() == GetWorld()) TrackPCGGrassSource(*PCG);
+        }
+    }
+    RefreshGrassTypes();
+    PreviewRefresh.Reset();
+    return false;
+}
+#endif
+
+void URTPSVegetationGridSubsystem::ScheduleGrassTypeRefresh()
+{
+    if (!FApp::CanEverRender() || GetWorld()->IsNetMode(NM_DedicatedServer) || TypeRefreshTimer.IsValid()) return;
+#if WITH_EDITOR
+    // Editor worlds do not advance gameplay timers. Coalesce actor registrations until the next editor tick.
+    if (GetWorld()->WorldType == EWorldType::Editor)
+    {
+        if (!PreviewRefresh.IsValid())
+            PreviewRefresh = FTSTicker::GetCoreTicker().AddTicker(
+                FTickerDelegate::CreateUObject(this, &ThisClass::RefreshGrassPreview));
+        return;
+    }
+#endif
+    TypeRefreshTimer = GetWorld()->GetTimerManager().SetTimerForNextTick(this, &ThisClass::RefreshGrassTypes);
+}
+
+void URTPSVegetationGridSubsystem::RefreshGrassTypes()
+{
+    TypeRefreshTimer.Invalidate();
+    if (LandscapeGrassSources.IsEmpty() && PCGGrassSources.IsEmpty() && !GrassTypeTexture) return;
+
+    // Sparse, separate from the irreversible fire mask. 0 = use global moisture.
+    TMap<FIntPoint, uint8> Values;
+    auto Encode = [](ERTPSGrassType Type) -> uint8
+    {
+        return Type == ERTPSGrassType::Dry ? 170 : Type == ERTPSGrassType::Normal ? 85 : 255;
+    };
+    for (const auto& Override : MoistureOverrides)
+        Values.Add(Override.Key, Encode(ClassifyGrass(Override.Value)));
+    for (const auto& Weak : LandscapeGrassSources)
+    {
+        const auto* Data = Weak.Get();
+        if (!Data) continue;
+        for (const auto& Sample : Data->GetBakedCells())
+        {
+            FRTPSGrassLayerWeights Weights;
+            if (GetLandscapeGrassWeights(Sample.Key, Weights))
+            {
+                const auto Type = ResolveLandscapeGrassType(Weights);
+                if (Type.IsSet()) Values.Add(Sample.Key, Encode(*Type));
+            }
+        }
+    }
+    for (const auto& Entry : PCGGrassSources)
+    {
+        if (!Entry.Key.IsValid() || Entry.Value.bAwaitingGeneration) continue;
+        for (const auto& Cell : Entry.Value.Cells)
+        {
+            if (Cell.Value.Source != ERTPSGrassDataSource::PCG) continue;
+            FPCGGrassCell Authored;
+            if (GetAuthoredGrassCell(Cell.Key, Authored) && Authored.RootCount)
+                Values.Add(Cell.Key, Encode(Authored.Type));
+        }
+    }
+
+    // Merge updates from streaming and PCG into one bounded upload.
+    FIntPoint Min(FireMapSize,FireMapSize), Max(-1,-1);
+    auto Include = [&](FIntPoint Cell)
+    {
+        if (Cell.X < -FireMapHalf || Cell.X >= FireMapHalf || Cell.Y < -FireMapHalf || Cell.Y >= FireMapHalf) return;
+        const FIntPoint Pixel = Cell + FIntPoint(FireMapHalf,FireMapHalf);
+        Min = Min.ComponentMin(Pixel);
+        Max = Max.ComponentMax(Pixel);
+    };
+    for (const auto& V : Values)
+        if (GrassTypePixels.FindRef(V.Key) != V.Value) Include(V.Key);
+    for (const auto& V : GrassTypePixels)
+        if (!Values.Contains(V.Key)) Include(V.Key);
+    if (Max.X < Min.X) return;
+    if (!GrassTypeTexture)
+    {
+        TArray64<uint8> Empty;
+        Empty.SetNumZeroed(FireMapSize * FireMapSize);
+        GrassTypeTexture = UTexture2D::CreateTransient(FireMapSize, FireMapSize, PF_G8, NAME_None, Empty);
+        if (!GrassTypeTexture) return;
+        GrassTypeTexture->SRGB = false;
+        GrassTypeTexture->Filter = TF_Nearest;
+        GrassTypeTexture->NeverStream = true;
+        GrassTypeTexture->UpdateResource();
+        for (const auto& Material : FireMaterials)
+            if (Material.Value) Material.Value->SetTextureParameterValue(TEXT("GrassTypeMap"), GrassTypeTexture);
+#if WITH_EDITOR
+        // Preview without saving a transient material on a PCG component.
+        if (GetWorld()->WorldType == EWorldType::Editor)
+        {
+            auto* Base = LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Materials/M_Grass3.M_Grass3"));
+            UTexture* Placeholder = nullptr;
+            if (Base && Base->GetTextureParameterValue(FMaterialParameterInfo(TEXT("GrassTypeMap")), Placeholder) && Placeholder)
+            {
+                PreviewGrass = Base;
+                Base->OverrideTexture(Placeholder, GrassTypeTexture, GetWorld()->GetFeatureLevel());
+            }
+        }
+#endif
+    }
+    const int32 Width = Max.X - Min.X + 1;
+    const int32 Height = Max.Y - Min.Y + 1;
+    auto* Pixels = new uint8[Width * Height]();
+    for (const auto& V : Values)
+    {
+        const int32 X = V.Key.X + FireMapHalf - Min.X;
+        const int32 Y = V.Key.Y + FireMapHalf - Min.Y;
+        if (X >= 0 && Y >= 0 && X < Width && Y < Height) Pixels[Y * Width + X] = V.Value;
+    }
+    GrassTypePixels = MoveTemp(Values);
+    auto* Region = new FUpdateTextureRegion2D(Min.X,Min.Y,0,0,Width,Height);
+    GrassTypeTexture->UpdateTextureRegions(0, 1, Region, Width, 1, Pixels,
+        [](uint8* Bytes, const FUpdateTextureRegion2D* Rect) { delete[] Bytes; delete Rect; });
 }

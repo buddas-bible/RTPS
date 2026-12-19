@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Containers/Ticker.h"
 
 #include "InstancedStaticMeshDelegates.h"
 #include "Subsystems/WorldSubsystem.h"
@@ -299,6 +300,17 @@ private:
 
     UPROPERTY(Transient)
     TObjectPtr<UTexture2D> FireStateTexture;
+    UPROPERTY(Transient)
+    TObjectPtr<UTexture2D> GrassTypeTexture;
+    TMap<FIntPoint, uint8> GrassTypePixels;
+    FTimerHandle TypeRefreshTimer;
+    void ScheduleGrassTypeRefresh();
+    void RefreshGrassTypes();
+#if WITH_EDITOR
+    TWeakObjectPtr<UMaterialInterface> PreviewGrass;
+    FTSTicker::FDelegateHandle PreviewRefresh;
+    bool RefreshGrassPreview(float DeltaSeconds);
+#endif
     UPROPERTY(Transient)
     TMap<TObjectPtr<UMaterialInterface>, TObjectPtr<class UMaterialInstanceDynamic>> FireMaterials;
     void BindFireState(UInstancedStaticMeshComponent& Component);

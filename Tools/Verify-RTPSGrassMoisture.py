@@ -58,6 +58,13 @@ def make_tint_probe():
     assert all(isinstance(node, u.MaterialExpressionMultiply) for node in branches)
     tint = inputs(branches[0])[1]
     assert tint == inputs(branches[1])[1] and isinstance(tint, u.MaterialExpressionCustom)
+    # An authored cell selects its type palette. S07 probes the unpainted fallback.
+    if tint.get_editor_property("description") == "Grass type | moisture fallback, normal, dry":
+        fallback, cell_type, normal, dry, moisture = inputs(tint)
+        assert isinstance(cell_type, u.MaterialExpressionVertexInterpolator)
+        assert [str(n.get_editor_property("parameter_name")) for n in (normal, dry, moisture)] == [
+            "Meadow Normal Tint", "Meadow Dry Tint", "Moisture"]
+        tint = fallback
     bindings = inputs(tint)
     assert [str(node.get_editor_property("parameter_name")) for node in bindings] == ["Moisture", "DryTint"]
     assert all(node.get_editor_property("collection") == collection for node in bindings)

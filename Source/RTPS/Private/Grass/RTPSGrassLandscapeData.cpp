@@ -69,6 +69,33 @@ void ARTPSGrassLandscapeData::EndPlay( const EEndPlayReason::Type EndPlayReason 
     Super::EndPlay( EndPlayReason );
 }
 
+#if WITH_EDITOR
+// World Partition can register the baked actor after the initial editor world setup.
+void ARTPSGrassLandscapeData::PostRegisterAllComponents()
+{
+    Super::PostRegisterAllComponents();
+    if( UWorld* World = GetWorld(); World && World->WorldType == EWorldType::Editor )
+    {
+        if( auto* Grid = World->GetSubsystem<URTPSVegetationGridSubsystem>() )
+        {
+            Grid->AddLandscapeGrassData( *this );
+        }
+    }
+}
+
+void ARTPSGrassLandscapeData::PostUnregisterAllComponents()
+{
+    if( UWorld* World = GetWorld(); World && World->WorldType == EWorldType::Editor )
+    {
+        if( auto* Grid = World->GetSubsystem<URTPSVegetationGridSubsystem>() )
+        {
+            Grid->RemoveLandscapeGrassData( *this );
+        }
+    }
+    Super::PostUnregisterAllComponents();
+}
+#endif
+
 bool ARTPSGrassLandscapeData::GetBakedWeights( FIntPoint Coordinates, FRTPSGrassLayerWeights& Weights ) const
 {
     if( const FRTPSGrassLayerWeights* Cell = BakedWeights.Find( Coordinates ) )
@@ -160,6 +187,10 @@ int32 ARTPSGrassLandscapeData::BakeLandscapeWeights()
     }
     Modify();
     BakedWeights = MoveTemp( Result );
+    if (auto* Grid = GetWorld()->GetSubsystem<URTPSVegetationGridSubsystem>())
+    {
+        Grid->AddLandscapeGrassData(*this);
+    }
     MarkPackageDirty();
     return BakedWeights.Num();
 #else

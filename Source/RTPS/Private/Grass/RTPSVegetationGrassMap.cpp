@@ -63,12 +63,14 @@ void URTPSVegetationGridSubsystem::AddLandscapeGrassData( ARTPSGrassLandscapeDat
     if( Data.GetWorld() == GetWorld() )
     {
         LandscapeGrassSources.Add( &Data );
+        ScheduleGrassTypeRefresh();
     }
 }
 
 void URTPSVegetationGridSubsystem::RemoveLandscapeGrassData( ARTPSGrassLandscapeData& Data )
 {
     LandscapeGrassSources.Remove( &Data );
+    ScheduleGrassTypeRefresh();
 }
 
 const ARTPSGrassLandscapeData* URTPSVegetationGridSubsystem::GetLandscapeGrassWeights(
@@ -154,6 +156,7 @@ void URTPSVegetationGridSubsystem::InvalidatePCGGrassSource( UPCGComponent* PCG 
 {
     FPCGGrassSource& Source = PCGGrassSources.FindChecked( PCG );
     Source.bAwaitingGeneration = true;
+    ScheduleGrassTypeRefresh();
     for( const auto& Cell : Source.Cells )
     {
         GrassMap.RemoveCell( Cell.Key );

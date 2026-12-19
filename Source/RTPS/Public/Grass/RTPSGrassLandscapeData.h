@@ -28,12 +28,17 @@ public:
     ARTPSGrassLandscapeData();
     void BeginPlay() override;
     void EndPlay( const EEndPlayReason::Type EndPlayReason ) override;
+#if WITH_EDITOR
+    void PostRegisterAllComponents() override;
+    void PostUnregisterAllComponents() override;
+#endif
 
     UFUNCTION( BlueprintCallable, CallInEditor, Category = "Grass|Landscape" )
     int32 BakeLandscapeWeights();
 
     UFUNCTION( BlueprintCallable, Category = "Grass|Landscape" )
     bool GetBakedWeights( FIntPoint Coordinates, FRTPSGrassLayerWeights& Weights ) const;
+    const TMap<FIntPoint, FRTPSGrassLayerWeights>& GetBakedCells() const { return BakedWeights; }
     int32 GetBakePriority() const { return BakePriority; }
 
     UFUNCTION( BlueprintCallable, Category = "Grass|Validation", meta = ( DevelopmentOnly ) )

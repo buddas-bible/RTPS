@@ -81,6 +81,14 @@ void URTPSVegetationGridSubsystem::Deinitialize()
 	GrassState.Reset();
 	GrassMap.Reset();
 
+    GetWorld()->GetTimerManager().ClearTimer(TypeRefreshTimer);
+#if WITH_EDITOR
+    FTSTicker::RemoveTicker(PreviewRefresh);
+    if (PreviewGrass.IsValid() && GrassTypeTexture)
+    {
+        PreviewGrass->OverrideTexture(GrassTypeTexture, nullptr, GetWorld()->GetFeatureLevel());
+    }
+#endif
 	Super::Deinitialize();
 }
 
@@ -139,6 +147,7 @@ float URTPSVegetationGridSubsystem::GetCellMoisture( FVector WorldLocation, floa
 void URTPSVegetationGridSubsystem::SetCellMoisture( FVector WorldLocation, float Moisture )
 {
 	MoistureOverrides.Add( CellCoordinates( WorldLocation ), FMath::Clamp( Moisture, 0.0f, 1.0f ) );
+    ScheduleGrassTypeRefresh();
 }
 
 #pragma endregion

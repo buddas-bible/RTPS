@@ -72,6 +72,7 @@ def tick(_):
                           and m.get_name() == "SM_Grass" and c.get_instance_count()]
             report["before"] = {k: sample(k) for k in points}
             textures = set()
+            type_maps = set()
             for name, pos in points.items():
                 before = report["before"][name]
                 assert before["logical"] == before["physical"] > 0, before
@@ -81,8 +82,20 @@ def tick(_):
                     tex = mat.get_texture_parameter_value("GrassFireState")
                     assert tex and mat.get_scalar_parameter_value("GrassFireMapSize") == 2048
                     textures.add(tex.get_path_name())
+                    type_maps.add(mat.get_texture_parameter_value("GrassTypeMap"))
             assert len(textures) == 1
             report["texture"] = textures.pop()
+            report["stage"] = "grass_type_palette"
+            assert len(type_maps) == 1 and None not in type_maps
+            encoded = read_state(probe, world, type_maps.pop(), points)
+            types = report["grass_types"] = {}
+            for name, pos in points.items():
+                sample_data = grid.get_grass_map_sample(pos)
+                kind = sample_data.type.name.lower()
+                value = round(255 * encoded[name])
+                types[name] = dict(kind=kind, source=sample_data.source.name, texel=value)
+                assert value == {"normal": 85, "dry": 170}[kind], types
+            assert types["normal"]["kind"] == "normal" and types["dry"]["kind"] == "dry"
             report["stage"] = "ignite"
             assert grid.try_ignite_cell(points["normal"]) and grid.try_ignite_cell(points["dry"])
             start = now

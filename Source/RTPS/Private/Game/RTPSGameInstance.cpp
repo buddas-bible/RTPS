@@ -93,6 +93,7 @@ int32 URTPSGameInstance::GetMaxLocalChatLogMessages()
 #pragma region Session discovery / hosting
 void URTPSGameInstance::CreateGameSession()
 {
+	RTPSRuntimeTest::Emit(TEXT("session_request"), {{TEXT("action"), TEXT("create")}});
 	UE_LOG(LogTemp, Warning, TEXT("CreateSession"));
 	UE_LOG(LogTemp, Log, TEXT("[RTPSValidation] CreateGameSession invoked."));
 
@@ -149,6 +150,7 @@ void URTPSGameInstance::CreateGameSession()
 
 void URTPSGameInstance::FindGameSessions()
 {
+	RTPSRuntimeTest::Emit(TEXT("session_request"), {{TEXT("action"), TEXT("find")}});
 	if( !SessionInterface.IsValid() )
 	{
 		UE_LOG( LogTemp, Warning, TEXT( "[RTPSValidation] FindGameSessions aborted because SessionInterface is invalid." ) );
@@ -189,6 +191,7 @@ void URTPSGameInstance::FindGameSessions()
 
 bool URTPSGameInstance::JoinGameSessionByIndex( int32 SessionIndex )
 {
+	RTPSRuntimeTest::Emit(TEXT("session_request"), {{TEXT("action"), TEXT("join")}});
 	if( !SessionInterface.IsValid() )
 	{
 		UE_LOG( LogTemp, Warning, TEXT( "[RTPSValidation] JoinGameSessionByIndex aborted because SessionInterface is invalid." ) );

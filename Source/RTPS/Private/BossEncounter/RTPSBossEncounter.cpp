@@ -1,6 +1,10 @@
 #include "BossEncounter/RTPSBossEncounter.h"
 
 #include "Animation/AnimInstance.h"
+#include "Animation/AnimSequence.h"
+#include "BossEncounter/RTPSMeadowBendComponent.h"
+#include "InputAction.h"
+#include "InputMappingContext.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -36,12 +40,38 @@ ARTPSCombatCharacter::ARTPSCombatCharacter()
 
 ARTPSHero::ARTPSHero()
 {
+    static ConstructorHelpers::FObjectFinder<UInputMappingContext> Context(TEXT("/Game/BossEncounter/Input/IMC_BossGameplay"));
+    static ConstructorHelpers::FObjectFinder<UInputAction> MoveAsset(TEXT("/Game/BossEncounter/Input/IA_BossMove"));
+    static ConstructorHelpers::FObjectFinder<UInputAction> LookAsset(TEXT("/Game/BossEncounter/Input/IA_BossLook"));
+    static ConstructorHelpers::FObjectFinder<UInputAction> SprintAsset(TEXT("/Game/BossEncounter/Input/IA_BossSprint"));
+    static ConstructorHelpers::FObjectFinder<UInputAction> RollAsset(TEXT("/Game/BossEncounter/Input/IA_BossRoll"));
+    static ConstructorHelpers::FObjectFinder<UInputAction> LockAsset(TEXT("/Game/BossEncounter/Input/IA_BossLockOn"));
+    static ConstructorHelpers::FObjectFinder<UInputAction> JumpAsset(TEXT("/Game/RTPS/Input/Action/IA_Jump"));
+    static ConstructorHelpers::FObjectFinder<UAnimSequence> RollClip(TEXT("/Game/BossEncounter/Animations/A_HeroRoll"));
+    GameplayContext = Context.Object;
+    MoveAction = MoveAsset.Object;
+    LookAction = LookAsset.Object;
+    SprintAction = SprintAsset.Object;
+    RollAction = RollAsset.Object;
+    LockAction = LockAsset.Object;
+    JumpAction = JumpAsset.Object;
+    RollAnimation = RollClip.Object;
+    GrassBend = CreateDefaultSubobject<URTPSMeadowBendComponent>(TEXT("GrassBend"));
+    auto* Movement = GetCharacterMovement();
+    Movement->bOrientRotationToMovement = true;
+    Movement->RotationRate = FRotator(0, 720, 0);
+    Movement->MaxWalkSpeed = 330.f;
+    Movement->BrakingDecelerationWalking = 2500.f;
+    Movement->AirControl = 0.35f;
+    Movement->JumpZVelocity = 520.f;
     auto* Boom = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraBoom"));
     Boom->SetupAttachment(GetRootComponent());
     Boom->TargetArmLength = 370.f;
     Boom->TargetOffset = FVector(0, 0, 85);
     Boom->SocketOffset = FVector(0, 60, 0);
     Boom->bUsePawnControlRotation = true;
+    Boom->bDoCollisionTest = true;
+    Boom->ProbeSize = 14.f;
     auto* Camera = CreateDefaultSubobject<UCameraComponent>(TEXT("FollowCamera"));
     Camera->SetupAttachment(Boom, USpringArmComponent::SocketName);
     Camera->SetFieldOfView(78.f);

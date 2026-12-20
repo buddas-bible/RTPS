@@ -1,0 +1,182 @@
+#include "BossEncounter/RTPSBossEncounter.h"
+
+#include "Animation/AnimSequence.h"
+#include "BossEncounter/RTPSMeadowBendComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "EnhancedInputComponent.h"
+#include "EnhancedInputSubsystems.h"
+#include "Engine/LocalPlayer.h"
+#include "Engine/World.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/RootMotionSource.h"
+#include "InputAction.h"
+#include "InputMappingContext.h"
+
+void ARTPSHero::PawnClientRestart()
+{
+    Super::PawnClientRestart();
+    RefreshGameplayInput();
+}
+
+void ARTPSHero::RefreshGameplayInput()
+{
+    if (AppliedInput.IsValid()) AppliedInput->RemoveMappingContext(GameplayContext);
+    const auto* PC = Cast<APlayerController>(Controller);
+    AppliedInput = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(PC ? PC->GetLocalPlayer() : nullptr);
+    if (AppliedInput.IsValid())
+    {
+        AppliedInput->AddMappingContext(GameplayContext, 0);
+    }
+    MoveAxis = FVector2D::ZeroVector;
+    bRollRequested = false;
+    GetCharacterMovement()->MaxWalkSpeed = 330.f;
+    StopJumping();
+}
+
+void ARTPSHero::EndPlay(const EEndPlayReason::Type Reason)
+{
+    if (AppliedInput.IsValid()) AppliedInput->RemoveMappingContext(GameplayContext);
+    Super::EndPlay(Reason);
+}
+
+void ARTPSHero::SetupPlayerInputComponent(UInputComponent* Input)
+{
+    Super::SetupPlayerInputComponent(Input);
+    auto* Enhanced = CastChecked<UEnhancedInputComponent>(Input);
+    Enhanced->BindAction(MoveAction, ETriggerEvent::Triggered, this, &ThisClass::Move);
+    Enhanced->BindAction(LookAction, ETriggerEvent::Triggered, this, &ThisClass::Look);
+    Enhanced->BindAction(SprintAction, ETriggerEvent::Started, this, &ThisClass::Sprint);
+    Enhanced->BindAction(LockAction, ETriggerEvent::Started, this, &ThisClass::ToggleLock);
+    Enhanced->BindAction(RollAction, ETriggerEvent::Started, this, &ThisClass::RequestRoll);
+    Enhanced->BindAction(JumpAction, ETriggerEvent::Started, this, &ACharacter::Jump);
+    for (auto Event : {ETriggerEvent::Completed, ETriggerEvent::Canceled})
+    {
+        Enhanced->BindAction(MoveAction, Event, this, &ThisClass::Move);
+        Enhanced->BindAction(SprintAction, Event, this, &ThisClass::Sprint);
+        Enhanced->BindAction(JumpAction, Event, this, &ACharacter::StopJumping);
+    }
+}
+
+void ARTPSHero::Move(const FInputActionValue& Value)
+{
+    MoveAxis = Value.Get<FVector2D>();
+}
+
+void ARTPSHero::Look(const FInputActionValue& Value)
+{
+    auto* PC = Cast<ARTPSBossPlayerController>(Controller);
+    if (!PC || PC->LockTarget.IsValid()) return;
+    const FVector2D Delta = Value.Get<FVector2D>();
+    AddControllerYawInput(Delta.X);
+    AddControllerPitchInput(-Delta.Y);
+}
+
+void ARTPSHero::Sprint(const FInputActionValue& Value)
+{
+    GetCharacterMovement()->MaxWalkSpeed = Value.Get<bool>() ? 650.f : 330.f;
+}
+
+void ARTPSHero::ToggleLock()
+{
+    if (auto* PC = Cast<ARTPSBossPlayerController>(Controller)) PC->ToggleLock();
+}
+
+void ARTPSHero::RequestRoll()
+{
+    if (!bRolling && GetCharacterMovement()->IsMovingOnGround()) bRollRequested = true;
+}
+
+void ARTPSHero::BeginRoll(const FVector& Direction)
+{
+    bRolling = true;
+    StopJumping();
+    auto* Movement = GetCharacterMovement();
+    Movement->bOrientRotationToMovement = false;
+    SetActorRotation(Direction.Rotation());
+
+    // The clip is in place. CharacterMovement owns the sweep, including wall and floor contacts.
+    auto Motion = MakeShared<FRootMotionSource_MoveToForce>();
+    Motion->InstanceName = TEXT("MeadowRoll");
+    Motion->Priority = 500;
+    Motion->AccumulateMode = ERootMotionAccumulateMode::Override;
+    Motion->StartLocation = GetActorLocation();
+    Motion->TargetLocation = Motion->StartLocation + Direction * RollDistance;
+    Motion->Duration = RollDuration;
+    Motion->bRestrictSpeedToExpected = true;
+    Motion->FinishVelocityParams.Mode = ERootMotionFinishVelocityMode::SetVelocity;
+    Motion->FinishVelocityParams.SetVelocity = FVector::ZeroVector;
+    RollSource = Movement->ApplyRootMotionSource(Motion);
+    if (RollAnimation)
+    {
+        GetMesh()->PlayAnimation(RollAnimation, false);
+        GetMesh()->SetPlayRate(RollAnimation->GetPlayLength() / RollDuration);
+    }
+}
+
+void ARTPSHero::EndRoll()
+{
+    bRolling = false;
+    GetMesh()->SetAnimationMode(EAnimationMode::AnimationBlueprint);
+}
+
+void ARTPSHero::Tick(float DeltaSeconds)
+{
+    Super::Tick(DeltaSeconds);
+    const auto* PC = Cast<ARTPSBossPlayerController>(Controller);
+    if (!PC || !IsLocallyControlled()) return;
+    auto* Movement = GetCharacterMovement();
+    if (bRolling && !Movement->GetRootMotionSourceByID(RollSource)) EndRoll();
+
+    const FRotator View(0, PC->GetControlRotation().Yaw, 0);
+    const FVector Input = View.RotateVector(FVector(MoveAxis.Y, MoveAxis.X, 0)).GetClampedToMaxSize(1);
+    // Resolve both actions after Enhanced Input dispatch, even on a simultaneous direction + roll.
+    if (bRollRequested && !bRolling && Movement->IsMovingOnGround() && !bPressedJump)
+    {
+        BeginRoll(Input.IsNearlyZero() ? GetActorForwardVector() : Input.GetSafeNormal());
+    }
+    bRollRequested = false;
+    if (bRolling) return;
+
+    const auto* Focus = PC->LockTarget.Get();
+    Movement->bOrientRotationToMovement = !Focus;
+    if (Focus) SetActorRotation((Focus->GetActorLocation() - GetActorLocation()).GetSafeNormal2D().Rotation());
+    AddMovementInput(Input.GetSafeNormal(), Input.Size());
+}
+
+bool ARTPSHero::CanJumpInternal_Implementation() const
+{
+    return !bRolling && Super::CanJumpInternal_Implementation();
+}
+
+void ARTPSHero::Landed(const FHitResult& Hit)
+{
+    Super::Landed(Hit);
+    GrassBend->Land(Hit.ImpactPoint);
+}
+
+bool ARTPSBossPlayerController::InRange(const ARTPSAshKnight* Target) const
+{
+    return GetPawn() && IsValid(Target) && !Target->IsActorBeingDestroyed()
+        && GetPawn()->GetSquaredDistanceTo(Target) <= FMath::Square(LockRange);
+}
+
+void ARTPSBossPlayerController::ToggleLock()
+{
+    const auto* State = GetWorld()->GetGameState<ARTPSBossGameState>();
+    ARTPSAshKnight* Candidate = State ? State->AshKnight.Get() : nullptr;
+    LockTarget = !LockTarget.IsValid() && InRange(Candidate) ? Candidate : nullptr;
+}
+
+void ARTPSBossPlayerController::UpdateRotation(float DeltaTime)
+{
+    const auto* Target = LockTarget.Get();
+    if (InRange(Target))
+    {
+        const FVector Eye = GetPawn()->GetActorLocation() + FVector(0, 0, 85);
+        const FRotator Aim = (Target->GetActorLocation() - Eye).Rotation();
+        SetControlRotation(FMath::RInterpTo(GetControlRotation(), Aim, DeltaTime, 14.f));
+        RotationInput = FRotator::ZeroRotator;
+    }
+    else LockTarget.Reset();
+    Super::UpdateRotation(DeltaTime);
+}

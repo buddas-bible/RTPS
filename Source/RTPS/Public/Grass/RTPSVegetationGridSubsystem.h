@@ -167,6 +167,8 @@ public:
 
     void InvalidateDistribution() { ++DistributionRevision; }
 
+    void SetBendField(class UTextureRenderTarget2D* Target, float InverseExtent);
+
     static const UMaterialInterface* GetGrassMaterial(
         const UInstancedStaticMeshComponent& Component );
 
@@ -300,6 +302,9 @@ private:
 
     UPROPERTY(Transient)
     TObjectPtr<UTexture2D> FireStateTexture;
+    UPROPERTY(Transient)
+    TObjectPtr<class UTextureRenderTarget2D> BendField;
+    float BendInverseExtent = 0.f;
     UPROPERTY(Transient)
     TObjectPtr<UTexture2D> GrassTypeTexture;
     TMap<FIntPoint, uint8> GrassTypePixels;

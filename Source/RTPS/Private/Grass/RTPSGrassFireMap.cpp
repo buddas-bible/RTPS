@@ -2,6 +2,7 @@
 
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/Texture2D.h"
+#include "Engine/TextureRenderTarget2D.h"
 #include "Grass/RTPSGrassLandscapeData.h"
 #include "PCGComponent.h"
 #include "Engine/World.h"
@@ -70,6 +71,18 @@ void URTPSVegetationGridSubsystem::UpdateRootIndices(UInstancedStaticMeshCompone
     Roots->Keys.RemoveAtSwap(Removed, 1, EAllowShrinking::No);
 }
 
+void URTPSVegetationGridSubsystem::SetBendField(UTextureRenderTarget2D* Target, float InverseExtent)
+{
+    BendField = Target;
+    BendInverseExtent = Target ? InverseExtent : 0.f;
+    for (const auto& Pair : FireMaterials)
+    {
+        if (!Pair.Value) continue;
+        Pair.Value->SetTextureParameterValue(TEXT("MeadowBend"), Target);
+        Pair.Value->SetScalarParameterValue(TEXT("MeadowInverseExtent"), BendInverseExtent);
+    }
+}
+
 void URTPSVegetationGridSubsystem::BindFireState(UInstancedStaticMeshComponent& Component)
 {
     if (!GetWorld()->IsGameWorld() || !FApp::CanEverRender() || GetWorld()->GetNetMode() == NM_DedicatedServer) return;
@@ -96,6 +109,11 @@ void URTPSVegetationGridSubsystem::BindFireState(UInstancedStaticMeshComponent& 
     {
         Material = UMaterialInstanceDynamic::Create(Source, this);
         Material->SetTextureParameterValue(TEXT("GrassFireState"), FireStateTexture);
+        if (BendField)
+        {
+            Material->SetTextureParameterValue(TEXT("MeadowBend"), BendField);
+            Material->SetScalarParameterValue(TEXT("MeadowInverseExtent"), BendInverseExtent);
+        }
         if (GrassTypeTexture)
         {
             Material->SetTextureParameterValue(TEXT("GrassTypeMap"), GrassTypeTexture);

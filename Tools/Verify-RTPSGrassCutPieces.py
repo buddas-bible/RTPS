@@ -65,6 +65,13 @@ def check_colors(world, pieces, base_colors, tip_colors):
                   if component.get_world() == world}
     palette = {}
     max_error = 0.0
+    # Since S07 each piece carries its own moisture. A dry meadow does not emit
+    # the untinted palette that the original S05 reference field used.
+    params = u.load_asset("/Game/Materials/MPC_GrassInteraction")
+    dry = u.MaterialLibrary.get_vector_parameter_value(world, params, "DryTint")
+    moisture_values = [piece.get("moisture", 1.0) for piece in pieces]
+    state["moisture_range"] = [min(moisture_values), max(moisture_values)]
+    assert 0 <= min(moisture_values) <= max(moisture_values) <= 1, "invalid source moisture"
     assert len(base_colors) == len(tip_colors) == len(pieces), "missing particle colors"
     for piece, base, tip in zip(pieces, base_colors, tip_colors):
         material = components[piece["component"]].get_material(0)
@@ -76,8 +83,11 @@ def check_colors(world, pieces, base_colors, tip_colors):
                     if isinstance(material, u.MaterialInstanceConstant)
                     else u.MaterialEditingLibrary.get_material_default_vector_parameter_value)
             palette[material] = [read(material, name) for name in ("Grass Color2", "Grass Color3")]
+        moisture = piece.get("moisture", 1.0)
+        tint = [channel + (1 - channel) * moisture for channel in (dry.r, dry.g, dry.b)]
         for actual, expected in zip(((base.r, base.g, base.b, base.a), (tip.x, tip.y, tip.z, tip.w)), palette[material]):
-            max_error = max(max_error, math.dist(actual, (expected.r, expected.g, expected.b, expected.a)))
+            reference = (expected.r * tint[0], expected.g * tint[1], expected.b * tint[2], expected.a)
+            max_error = max(max_error, math.dist(actual, reference))
     state["max_palette_error_rgba"] = max_error
     assert max_error < 0.00001, "particle colors differ from the source grass palette"
 

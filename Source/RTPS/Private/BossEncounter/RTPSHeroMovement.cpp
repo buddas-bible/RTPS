@@ -2,6 +2,7 @@
 
 #include "Animation/AnimSequence.h"
 #include "BossEncounter/RTPSCombatSystem.h"
+#include "BossEncounter/RTPSBladeComponent.h"
 #include "BossEncounter/RTPSCombatEffects.h"
 #include "BossEncounter/RTPSMeadowBendComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -50,6 +51,8 @@ void ARTPSHero::SetupPlayerInputComponent(UInputComponent* Input)
     Enhanced->BindAction(LookAction, ETriggerEvent::Triggered, this, &ThisClass::Look);
     Enhanced->BindAction(SprintAction, ETriggerEvent::Started, this, &ThisClass::Sprint);
     Enhanced->BindAction(LockAction, ETriggerEvent::Started, this, &ThisClass::ToggleLock);
+    Enhanced->BindAction(AttackAction, ETriggerEvent::Started, this, &ThisClass::RequestAttack);
+    Enhanced->BindAction(RetryAction, ETriggerEvent::Started, this, &ThisClass::Retry);
     Enhanced->BindAction(RollAction, ETriggerEvent::Started, this, &ThisClass::RequestRoll);
     Enhanced->BindAction(JumpAction, ETriggerEvent::Started, this, &ACharacter::Jump);
     for (auto Event : {ETriggerEvent::Completed, ETriggerEvent::Canceled})
@@ -84,9 +87,20 @@ void ARTPSHero::ToggleLock()
     if (auto* PC = Cast<ARTPSBossPlayerController>(Controller)) PC->ToggleLock();
 }
 
+void ARTPSHero::RequestAttack()
+{
+    if (!bRolling && !bPressedJump && !bRollRequested && Blade->StartSwing())
+        GetCharacterMovement()->StopMovementImmediately();
+}
+
+void ARTPSHero::Retry()
+{
+    if (auto* Mode = GetWorld()->GetAuthGameMode<ARTPSBossGameMode>()) Mode->Retry();
+}
+
 void ARTPSHero::RequestRoll()
 {
-    if (Combat->CanAct() && !bRolling && GetCharacterMovement()->IsMovingOnGround()) bRollRequested = true;
+    if (Combat->CanAct() && !Blade->bAttacking && !bRolling && GetCharacterMovement()->IsMovingOnGround()) bRollRequested = true;
 }
 
 void ARTPSHero::BeginRoll(const FVector& Direction)
@@ -152,7 +166,7 @@ void ARTPSHero::Tick(float DeltaSeconds)
         Combat->TryActivateAbilityByClass(URTPSRollAbility::StaticClass());
     }
     bRollRequested = false;
-    if (bRolling) return;
+    if (bRolling || Blade->bAttacking) return;
 
     const bool bSprintInput = bSprintHeld && !Input.IsNearlyZero() && Movement->IsMovingOnGround();
     if (bSprintInput && Movement->Velocity.SizeSquared2D() > 1.f)
@@ -174,7 +188,7 @@ void ARTPSHero::Tick(float DeltaSeconds)
 
 bool ARTPSHero::CanJumpInternal_Implementation() const
 {
-    return Combat->CanAct() && !bRolling && Super::CanJumpInternal_Implementation();
+    return Combat->CanAct() && !Blade->bAttacking && !bRolling && Super::CanJumpInternal_Implementation();
 }
 
 void ARTPSHero::Landed(const FHitResult& Hit)

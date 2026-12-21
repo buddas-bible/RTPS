@@ -10,12 +10,12 @@ public class RTPS : ModuleRules
 	
 		PublicDependencyModuleNames.AddRange(new string[] { 
 			"Core", "CoreUObject", "Engine", "InputCore",
-			"GameplayAbilities", "GameplayTags", "GameplayTasks",
+			"GameplayAbilities", "GameplayTags", "GameplayTasks", "ProceduralMeshComponent",
 			"EnhancedInput", "OnlineSubsystem", "OnlineSubsystemSteam", "OnlineSubsystemNull", "OnlineSubsystemUtils",
         });
 
 		// Uncomment if you are using Slate UI
-		PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore", "UMG", "Json", "Niagara", "PCG", "ProceduralMeshComponent", "Landscape", "RenderCore" });
+		PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore", "UMG", "Json", "Niagara", "PCG", "Landscape", "RenderCore" });
 
 		if (Target.bBuildEditor)
 		{

@@ -94,7 +94,7 @@ void URTPSCombatSystem::GrantInvulnerability(float Seconds)
     TimedState(MeadowCombat::Invulnerable, Seconds);
 }
 
-bool URTPSCombatSystem::ApplyHit(ARTPSCombatCharacter* Source, ERTPSDamageKind Kind, float Damage, float PoiseDamage)
+bool URTPSCombatSystem::ApplyHit(ARTPSCombatCharacter* Source, ERTPSDamageKind Kind, float Damage, float PoiseDamage, int32 AttackId)
 {
     if (!Stats || IsDead() || IsInvulnerable() || !FMath::IsFinite(Damage) || !FMath::IsFinite(PoiseDamage)
         || Damage < 0.f || PoiseDamage < 0.f) return false;
@@ -108,7 +108,10 @@ bool URTPSCombatSystem::ApplyHit(ARTPSCombatCharacter* Source, ERTPSDamageKind K
     if (Before == Stats->GetHealth() && OldPoise == Stats->GetPoise()) return false;
     if (!RTPSRuntimeTest::Directory().IsEmpty())
     {
+        auto* State = GetWorld()->GetGameState<ARTPSBossGameState>();
         RTPSRuntimeTest::Emit(TEXT("damage_applied"), {
+            {TEXT("attempt_id"), State ? State->AttemptId.ToString() : FString()},
+            {TEXT("attack_id"), LexToString(AttackId)},
             {TEXT("target"), GetNameSafe(GetAvatarActor())},
             {TEXT("kind"), Kind == ERTPSDamageKind::Fire ? TEXT("fire") : TEXT("weapon")},
             {TEXT("health_loss"), LexToString(Before - Stats->GetHealth())},

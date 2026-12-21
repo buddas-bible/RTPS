@@ -1,4 +1,5 @@
-#include "Character/RTPSCharacterPlayer.h"
+#include "Grass/RTPSGrassCut.h"
+#include "GameFramework/Actor.h"
 
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/World.h"
@@ -9,11 +10,11 @@
 #include "NiagaraDataInterfaceArrayFunctionLibrary.h"
 #include "NiagaraFunctionLibrary.h"
 
-void ARTPSCharacterPlayer::SpawnGrassCutPieces()
+int32 RTPSGrassCut::Spawn(AActor& Owner, UNiagaraSystem* GrassCutPiecesEffect, TConstArrayView<FRTPSGrassCutPiece> LastGrassCut)
 {
-	if (!GrassCutPiecesEffect || LastGrassCut.IsEmpty() || GetNetMode() == NM_DedicatedServer)
+	if (!GrassCutPiecesEffect || LastGrassCut.IsEmpty() || Owner.GetNetMode() == NM_DedicatedServer)
 	{
-		return;
+		return 0;
 	}
 
 	UMaterialParameterCollection* MoistureParameters = FindObject<UMaterialParameterCollection>(
@@ -22,7 +23,7 @@ void ARTPSCharacterPlayer::SpawnGrassCutPieces()
 	FLinearColor DryTint = FLinearColor::White;
 	if (MoistureParameters && MoistureParameters->GetParameterId(DryTintName).IsValid())
 	{
-		DryTint = UKismetMaterialLibrary::GetVectorParameterValue(this, MoistureParameters, DryTintName);
+		DryTint = UKismetMaterialLibrary::GetVectorParameterValue(&Owner, MoistureParameters, DryTintName);
 		DryTint.A = 1.0f;
 	}
 
@@ -70,14 +71,14 @@ void ARTPSCharacterPlayer::SpawnGrassCutPieces()
 
 	if (Roots.IsEmpty())
 	{
-		return;
+		return 0;
 	}
 
-	UNiagaraComponent* Effect = UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, GrassCutPiecesEffect,
-		GetActorLocation(), FRotator::ZeroRotator, FVector::OneVector, true, false);
+	UNiagaraComponent* Effect = UNiagaraFunctionLibrary::SpawnSystemAtLocation(&Owner, GrassCutPiecesEffect,
+		Owner.GetActorLocation(), FRotator::ZeroRotator, FVector::OneVector, true, false);
 	if (!Effect)
 	{
-		return;
+		return 0;
 	}
 
 	using FArrays = UNiagaraDataInterfaceArrayFunctionLibrary;
@@ -89,4 +90,5 @@ void ARTPSCharacterPlayer::SpawnGrassCutPieces()
 	FArrays::SetNiagaraArrayColor(Effect, TEXT("User.BaseColors"), BaseColors);
 	FArrays::SetNiagaraArrayVector4(Effect, TEXT("User.TipColors"), TipColors);
 	Effect->Activate();
+	return Roots.Num();
 }

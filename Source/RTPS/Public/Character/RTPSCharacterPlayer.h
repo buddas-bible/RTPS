@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "Character/RTPSCharacterBase.h"
 #include "InputActionValue.h"
-#include "Containers/StaticArray.h"
+#include "Grass/RTPSGrassCut.h"
 #include "RTPSCharacterPlayer.generated.h"
 
 class UVoxelEditComponent;
@@ -13,19 +13,6 @@ class AVoxelEditorPawn;
 class UInputMappingContext;
 class UInstancedStaticMeshComponent;
 class UNiagaraSystem;
-
-struct FRTPSGrassCutPiece
-{
-	TWeakObjectPtr<UInstancedStaticMeshComponent> Component;
-	int32 InstanceIndex = INDEX_NONE;
-	FTransform SourceTransform;
-	double CutT = 0.0;
-	float Moisture = 1.0f;
-	float Fuel = 0.0f;
-	bool bIgnited = false;
-	TStaticArray<FVector, 3> Stump;
-	TStaticArray<FVector, 3> Tip;
-};
 
 /**
  * 
@@ -53,7 +40,6 @@ protected:
 	TArray<FRTPSGrassCutPiece> LastGrassCut;
 	UPROPERTY()
 	TObjectPtr<UNiagaraSystem> GrassCutPiecesEffect;
-	void SpawnGrassCutPieces();
 	void CaptureGrassCutInput();
 	UFUNCTION(BlueprintCallable, Category = "Grass", meta = (DevelopmentOnly))
 	void IgniteTestGrass();

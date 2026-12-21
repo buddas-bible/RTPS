@@ -1,5 +1,11 @@
+#include "Grass/RTPSGrassCut.h"
 #include "Character/RTPSCharacterPlayer.h"
 #include "Grass/RTPSGrassStumpSubsystem.h"
+#include "CanvasItem.h"
+#include "Engine/Canvas.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "GlobalRenderResources.h"
+#include "Kismet/KismetRenderingLibrary.h"
 #include "Grass/RTPSVegetationGridSubsystem.h"
 
 #include "Components/InstancedStaticMeshComponent.h"
@@ -111,6 +117,59 @@ struct FGrassShape
 		return FMath::IsFinite(CutT);
 	}
 };
+
+// Use the same swept spheres for targets and vegetation. The collision proxy of a
+// blade of grass is the upright interval at its root, before wind displacement.
+bool TouchesLeaf(const FGrassQuadratic& Curve, TConstArrayView<FRTPSBladePath> Path)
+{
+	const FVector Top(Curve.P0.X, Curve.P0.Y, Curve.P2.Z);
+	for (const auto& Sweep : Path)
+	{
+		FVector WeaponPoint, LeafPoint;
+		FMath::SegmentDistToSegmentSafe(Sweep.Start, Sweep.End, Curve.P0, Top, WeaponPoint, LeafPoint);
+		if (FVector::DistSquared(WeaponPoint, LeafPoint) <= FMath::Square(Sweep.Radius)) return true;
+	}
+	return false;
+}
+
+void MarkRoots(AActor& Owner, TConstArrayView<FRTPSGrassCutPiece> Pieces)
+{
+	auto* Interaction = FindObject<UMaterialParameterCollection>(nullptr, GrassInteraction);
+	auto* Target = FindObject<UTextureRenderTarget2D>(nullptr, TEXT("/Game/Materials/RT_GrassCut.RT_GrassCut"));
+	if (!Interaction || !Target || !FApp::CanEverRender()) return;
+	const auto Origin = UKismetMaterialLibrary::GetVectorParameterValue(&Owner, Interaction, TEXT("CutMapOrigin"));
+	const float Span = UKismetMaterialLibrary::GetScalarParameterValue(&Owner, Interaction, TEXT("CutMapSize"));
+	if (Span <= 0) return;
+	UCanvas* Canvas = nullptr;
+	FVector2D Size;
+	FDrawToRenderTargetContext Context;
+	UKismetRenderingLibrary::BeginDrawCanvasToRenderTarget(&Owner, Target, Canvas, Size, Context);
+	if (!Canvas) return;
+	FCanvasTileItem Pixel(FVector2D::ZeroVector, GWhiteTexture, FVector2D(1,1), FLinearColor::White);
+	Pixel.BlendMode = SE_BLEND_Opaque;
+	for (const auto& Piece : Pieces)
+	{
+		const FVector2D XY = (FVector2D(Piece.Stump[0]) - FVector2D(Origin.R, Origin.G)) * Size / Span;
+		if (XY.X >= 0 && XY.Y >= 0 && XY.X < Size.X && XY.Y < Size.Y)
+			Canvas->DrawItem(Pixel, FMath::FloorToInt(XY.X), FMath::FloorToInt(XY.Y));
+	}
+	UKismetRenderingLibrary::EndDrawCanvasToRenderTarget(&Owner, Context);
+}
+}
+
+void RTPSGrassCut::ResetMeadowMask(AActor& Owner)
+{
+	// The meadow has no BP_RTPSCharacterPlayer to initialize the shared material's mask.
+	if (!FApp::CanEverRender()) return;
+	auto* Interaction = LoadObject<UMaterialParameterCollection>(nullptr, GrassInteraction);
+	auto* Target = LoadObject<UTextureRenderTarget2D>(nullptr, TEXT("/Game/Materials/RT_GrassCut.RT_GrassCut"));
+	if (!ensure(Interaction && Target)) return;
+	UKismetRenderingLibrary::ClearRenderTarget2D(&Owner, Target, FLinearColor::Black);
+	constexpr float Span = 16384.f; // Cover the same fixed field as the meadow bend map.
+	UKismetMaterialLibrary::SetVectorParameterValue(&Owner, Interaction, TEXT("CutMapOrigin"),
+		FLinearColor(-Span * .5f, -Span * .5f, 0, 0));
+	UKismetMaterialLibrary::SetScalarParameterValue(&Owner, Interaction, TEXT("CutMapSize"), Span);
+	UKismetMaterialLibrary::SetScalarParameterValue(&Owner, Interaction, TEXT("CutEnabled"), 1.f);
 }
 
 int32 ARTPSCharacterPlayer::CaptureGrassCut()
@@ -123,17 +182,26 @@ int32 ARTPSCharacterPlayer::CaptureGrassCut()
 		return 0;
 	}
 
-	const FVector Center = GetActorLocation();
-	URTPSGrassStumpSubsystem* Stumps = World->GetSubsystem<URTPSGrassStumpSubsystem>();
-	auto* Grid = World->GetSubsystem<URTPSVegetationGridSubsystem>();
 	const float Radius = UKismetMaterialLibrary::GetScalarParameterValue(this, Interaction, TEXT("CutRadius"));
+	RTPSGrassCut::Capture(*this, GrassCutPiecesEffect, LastGrassCut, GetActorLocation(), Radius);
+	return LastGrassCut.Num();
+}
+
+int32 RTPSGrassCut::Capture(AActor& Owner, UNiagaraSystem* Effect, TArray<FRTPSGrassCutPiece>& LastGrassCut,
+	FVector Center, float Radius, TConstArrayView<FRTPSBladePath> Path)
+{
+	LastGrassCut.Reset();
+	UWorld* World = Owner.GetWorld();
+	auto* Stumps = World->GetSubsystem<URTPSGrassStumpSubsystem>();
+	auto* Grid = World->GetSubsystem<URTPSVegetationGridSubsystem>();
 	if (Radius <= 0)
 	{
 		return 0;
 	}
 
 	FString OutputPath;
-	FParse::Value(FCommandLine::Get(), TEXT("RTPSGrassCutJson="), OutputPath);
+	// The S04/S05 file describes one circular input. Blade batches use AttackId events.
+	if (Path.IsEmpty()) FParse::Value(FCommandLine::Get(), TEXT("RTPSGrassCutJson="), OutputPath);
 	TArray<TSharedPtr<FJsonValue>> Records;
 
 	int32 DuplicateCount = 0;
@@ -173,7 +241,8 @@ int32 ARTPSCharacterPlayer::CaptureGrassCut()
 			}
 			FGrassQuadratic Original;
 			double CutT;
-			if (!Shape.GetRestCurve(*Component, Index, Transform, Original, CutT))
+			if (!Shape.GetRestCurve(*Component, Index, Transform, Original, CutT)
+				|| (!Path.IsEmpty() && !TouchesLeaf(Original, Path)))
 			{
 				continue;
 			}
@@ -252,7 +321,8 @@ int32 ARTPSCharacterPlayer::CaptureGrassCut()
 	if (!LastGrassCut.IsEmpty())
 	{
 		Grid->InvalidateDistribution();
-		SpawnGrassCutPieces();
+		if (!Path.IsEmpty()) MarkRoots(Owner, LastGrassCut);
+		return Spawn(Owner, Effect, LastGrassCut);
 	}
-	return LastGrassCut.Num();
+	return 0;
 }

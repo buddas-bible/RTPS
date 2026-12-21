@@ -3,6 +3,7 @@
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimSequence.h"
 #include "BossEncounter/RTPSCombatAttributes.h"
+#include "BossEncounter/RTPSBladeComponent.h"
 #include "BossEncounter/RTPSCombatSystem.h"
 #include "Engine/DamageEvents.h"
 #include "BossEncounter/RTPSMeadowBendComponent.h"
@@ -19,6 +20,7 @@
 #include "GameFramework/PlayerStart.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "Grass/RTPSVegetationGridSubsystem.h"
+#include "Grass/RTPSGrassCut.h"
 #include "PCGSubsystem.h"
 #include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
@@ -41,6 +43,9 @@ ARTPSCombatCharacter::ARTPSCombatCharacter()
         TEXT("/Game/Characters/Mannequins/Animations/ABP_Manny.ABP_Manny_C"));
     GetMesh()->SetSkeletalMesh(Body.Object);
     GetMesh()->SetAnimInstanceClass(Idle.Class);
+    GetMesh()->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+    Blade = CreateDefaultSubobject<URTPSBladeComponent>(TEXT("Blade"));
+    Blade->SetupAttachment(GetMesh(), TEXT("hand_r"));
 }
 
 UAbilitySystemComponent* ARTPSCombatCharacter::GetAbilitySystemComponent() const
@@ -56,6 +61,7 @@ void ARTPSCombatCharacter::BeginPlay()
 
 void ARTPSCombatCharacter::InterruptActions()
 {
+    Blade->Interrupt();
     StopJumping();
     ConsumeMovementInputVector();
     GetCharacterMovement()->StopMovementImmediately();
@@ -84,6 +90,12 @@ ARTPSHero::ARTPSHero()
     static ConstructorHelpers::FObjectFinder<UInputAction> LockAsset(TEXT("/Game/BossEncounter/Input/IA_BossLockOn"));
     static ConstructorHelpers::FObjectFinder<UInputAction> JumpAsset(TEXT("/Game/RTPS/Input/Action/IA_Jump"));
     static ConstructorHelpers::FObjectFinder<UAnimSequence> RollClip(TEXT("/Game/BossEncounter/Animations/A_HeroRoll"));
+    static ConstructorHelpers::FObjectFinder<UInputAction> AttackAsset(TEXT("/Game/BossEncounter/Input/IA_BossAttack"));
+    static ConstructorHelpers::FObjectFinder<UInputAction> RetryAsset(TEXT("/Game/BossEncounter/Input/IA_BossRetry"));
+    static ConstructorHelpers::FObjectFinder<UAnimSequence> Slash(TEXT("/Game/BossEncounter/Animations/A_HeroSlash"));
+    Blade->Equip(false, Slash.Object);
+    AttackAction = AttackAsset.Object;
+    RetryAction = RetryAsset.Object;
     GameplayContext = Context.Object;
     MoveAction = MoveAsset.Object;
     LookAction = LookAsset.Object;
@@ -115,12 +127,18 @@ ARTPSHero::ARTPSHero()
 
 ARTPSAshKnight::ARTPSAshKnight()
 {
+    static ConstructorHelpers::FObjectFinder<UAnimSequence> Cleave(TEXT("/Game/BossEncounter/Animations/A_KnightCleave"));
+    Blade->Equip(true, Cleave.Object);
     AutoPossessAI = EAutoPossessAI::Disabled;
     GetCharacterMovement()->bRunPhysicsWithNoController = true;
 }
 
 ARTPSBossGameMode::ARTPSBossGameMode()
 {
+    PrimaryActorTick.bCanEverTick = true;
+    PrimaryActorTick.bStartWithTickEnabled = true;
+    PrimaryActorTick.TickGroup = TG_PostUpdateWork;
+    HUDClass = ARTPSDuelHUD::StaticClass();
     DefaultPawnClass = ARTPSHero::StaticClass();
     PlayerControllerClass = ARTPSBossPlayerController::StaticClass();
     GameStateClass = ARTPSBossGameState::StaticClass();
@@ -138,6 +156,7 @@ AActor* ARTPSBossGameMode::ChoosePlayerStart_Implementation(AController* Player)
 void ARTPSBossGameMode::BeginPlay()
 {
     Super::BeginPlay();
+    RTPSGrassCut::ResetMeadowMask(*this);
     PrepareDeadline = GetWorld()->GetTimeSeconds() + 30.0;
     GetWorldTimerManager().SetTimer(PrepareTimer, this, &ThisClass::PrepareEncounter, 0.2f, true);
 }
@@ -181,6 +200,7 @@ void ARTPSBossGameMode::PrepareEncounter()
     Hero->SetActorRotation(Direction.Rotation());
     Knight->SetActorRotation((-Direction).Rotation());
     PC->SetControlRotation(FRotator(-7, Direction.Rotation().Yaw, 0));
+    State->AttemptId = FGuid::NewGuid();
     State->AshKnight = Knight;
     State->bEncounterReady = true;
     UE_LOG(LogTemp, Display, TEXT("[BossMeadow] Ready in %s"), *World->GetMapName());

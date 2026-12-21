@@ -1,0 +1,56 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "ProceduralMeshComponent.h"
+#include "RTPSBladeComponent.generated.h"
+
+class ARTPSCombatCharacter;
+class UAnimMontage;
+class UAnimSequence;
+class UNiagaraSystem;
+struct FRTPSBladePath;
+
+// The grip is the local origin. Geometry and collision share the very same edge dimensions.
+UCLASS()
+class RTPS_API URTPSBladeComponent : public UProceduralMeshComponent
+{
+    GENERATED_BODY()
+public:
+    URTPSBladeComponent(const FObjectInitializer& ObjectInitializer);
+    virtual void BeginPlay() override;
+    void Equip(bool bGreatsword, UAnimSequence* Clip);
+    bool StartSwing();
+    void Interrupt();
+    virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* TickFunction) override;
+
+    UPROPERTY(BlueprintReadOnly, Category="Blade") bool bAttacking = false;
+    UPROPERTY(BlueprintReadOnly, Category="Blade") int32 AttackId = 0;
+    UPROPERTY(BlueprintReadOnly, Category="Blade") int32 Samples = 0;
+    UPROPERTY(BlueprintReadOnly, Category="Blade") int32 Contacts = 0;
+    UPROPERTY(BlueprintReadOnly, Category="Blade") int32 DamageEvents = 0;
+    UPROPERTY(BlueprintReadOnly, Category="Blade") int32 GrassRoots = 0;
+    UPROPERTY(BlueprintReadOnly, Category="Blade") int32 GrassPieces = 0;
+    UPROPERTY(BlueprintReadOnly, Category="Blade") FVector FirstRoot = FVector::ZeroVector;
+    UPROPERTY(BlueprintReadOnly, Category="Blade") FVector LastTip = FVector::ZeroVector;
+    UPROPERTY(BlueprintReadOnly, Category="Blade") float PoseError = 0;
+    UPROPERTY(BlueprintReadOnly, Category="Blade") bool bInterrupted = false;
+
+private:
+    UPROPERTY() TObjectPtr<UAnimSequence> Swing;
+    UPROPERTY() TObjectPtr<UAnimMontage> Montage;
+    UPROPERTY() TObjectPtr<UNiagaraSystem> Pieces;
+    TSet<TWeakObjectPtr<ARTPSCombatCharacter>> HitTargets;
+    FTransform StartPose;
+    FTransform PreviousEdge;
+    float LastPosition = 0;
+    UPROPERTY() bool bHeavy = false;
+    FTransform Sample(float Time) const;
+    void BlendOut(UAnimMontage* Clip, bool bWasInterrupted);
+    float Guard = 0;
+    float Length = 0;
+    float HalfWidth = 0;
+    void Finish(bool bCancel);
+    void BuildSword();
+    void Trace(const FTransform& From, const FTransform& To, TArray<FRTPSBladePath>& Paths);
+    void Resolve(TConstArrayView<FRTPSBladePath> Paths);
+};

@@ -53,7 +53,7 @@ public:
 
     /** Returns true when health or poise changed, including poise-only hits. */
     UFUNCTION(BlueprintCallable, Category="Combat")
-    bool ApplyHit(ARTPSCombatCharacter* Source, ERTPSDamageKind Kind, float Damage, float PoiseDamage);
+    bool ApplyHit(ARTPSCombatCharacter* Source, ERTPSDamageKind Kind, float Damage, float PoiseDamage, int32 AttackId = 0);
 
     UFUNCTION(BlueprintCallable, Category="Combat")
     bool Restore(float Health, float Mana);

@@ -5,6 +5,7 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/GameStateBase.h"
+#include "GameFramework/HUD.h"
 #include "GameFramework/PlayerController.h"
 #include "RTPSBossEncounter.generated.h"
 
@@ -31,6 +32,8 @@ public:
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Combat")
     TObjectPtr<class URTPSCombatAttributes> Attributes;
 
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Combat")
+    TObjectPtr<class URTPSBladeComponent> Blade;
     virtual void InterruptActions();
 };
 
@@ -69,11 +72,15 @@ private:
     void Look(const FInputActionValue& Value);
     void Sprint(const FInputActionValue& Value);
     void RequestRoll();
+    void RequestAttack();
+    void Retry();
     void ToggleLock();
     void BeginRoll(const FVector& Direction);
     void EndRoll();
 
     UPROPERTY() TObjectPtr<UInputMappingContext> GameplayContext;
+    UPROPERTY() TObjectPtr<UInputAction> AttackAction;
+    UPROPERTY() TObjectPtr<UInputAction> RetryAction;
     UPROPERTY() TObjectPtr<UInputAction> MoveAction;
     UPROPERTY() TObjectPtr<UInputAction> LookAction;
     UPROPERTY() TObjectPtr<UInputAction> SprintAction;
@@ -116,6 +123,9 @@ private:
     bool InRange(const ARTPSAshKnight* Target) const;
 };
 
+UENUM(BlueprintType)
+enum class ERTPSDuelResult : uint8 { Fighting, Victory, Defeat };
+
 UCLASS()
 class RTPS_API ARTPSBossGameState : public AGameStateBase
 {
@@ -123,9 +133,21 @@ class RTPS_API ARTPSBossGameState : public AGameStateBase
 public:
     UPROPERTY(BlueprintReadOnly, Category="Encounter")
     bool bEncounterReady = false;
+    UPROPERTY(BlueprintReadOnly, Category="Encounter") ERTPSDuelResult Result = ERTPSDuelResult::Fighting;
+    UPROPERTY(BlueprintReadOnly, Category="Encounter") int32 Decisions = 0;
+    UPROPERTY(BlueprintReadOnly, Category="Encounter") FGuid AttemptId;
+    UPROPERTY(BlueprintReadOnly, Category="Encounter") int32 LastAttackId = 0;
 
     UPROPERTY(BlueprintReadOnly, Category="Encounter")
     TObjectPtr<ARTPSAshKnight> AshKnight;
+};
+
+UCLASS()
+class RTPS_API ARTPSDuelHUD : public AHUD
+{
+    GENERATED_BODY()
+public:
+    virtual void DrawHUD() override;
 };
 
 UCLASS()
@@ -134,10 +156,23 @@ class RTPS_API ARTPSBossGameMode : public AGameModeBase
     GENERATED_BODY()
 public:
     ARTPSBossGameMode();
+    virtual void Tick(float DeltaSeconds) override;
+    void QueueStrike(ARTPSCombatCharacter* Source, ARTPSCombatCharacter* Target, int32 AttackId);
+    void Retry();
     virtual AActor* ChoosePlayerStart_Implementation(AController* Player) override;
     virtual void BeginPlay() override;
 
 private:
+    struct FStrike
+    {
+        TWeakObjectPtr<ARTPSCombatCharacter> Source;
+        TWeakObjectPtr<ARTPSCombatCharacter> Target;
+        int32 AttackId;
+    };
+    TArray<FStrike> Strikes;
+    int32 LastHeroSwing = 0;
+    double CounterAt = 0;
+    bool bRestarting = false;
     void PrepareEncounter();
     FTimerHandle PrepareTimer;
     double PrepareDeadline = 0;

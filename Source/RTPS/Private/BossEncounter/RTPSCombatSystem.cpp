@@ -1,0 +1,204 @@
+#include "BossEncounter/RTPSCombatSystem.h"
+#include "BossEncounter/RTPSBossEncounter.h"
+#include "BossEncounter/RTPSCombatAttributes.h"
+#include "BossEncounter/RTPSCombatEffects.h"
+#include "Game/RTPSRuntimeTest.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "NativeGameplayTags.h"
+#include "TimerManager.h"
+
+namespace MeadowCombat
+{
+    UE_DEFINE_GAMEPLAY_TAG_STATIC(Dead, "RTPS.State.Dead");
+    UE_DEFINE_GAMEPLAY_TAG_STATIC(Staggered, "RTPS.State.Staggered");
+    UE_DEFINE_GAMEPLAY_TAG_STATIC(Invulnerable, "RTPS.State.Invulnerable");
+    UE_DEFINE_GAMEPLAY_TAG_STATIC(Health, "RTPS.Delta.Health");
+    UE_DEFINE_GAMEPLAY_TAG_STATIC(Mana, "RTPS.Delta.Mana");
+    UE_DEFINE_GAMEPLAY_TAG_STATIC(Stamina, "RTPS.Delta.Stamina");
+    UE_DEFINE_GAMEPLAY_TAG_STATIC(Poise, "RTPS.Delta.Poise");
+    constexpr float RegenStep = 0.1f;
+}
+
+URTPSCombatDelta::URTPSCombatDelta()
+{
+    DurationPolicy = EGameplayEffectDurationType::Instant;
+    auto Add = [this](FGameplayAttribute Attribute, FGameplayTag Tag)
+    {
+        FSetByCallerFloat Value;
+        Value.DataTag = Tag;
+        auto& Mod = Modifiers.AddDefaulted_GetRef();
+        Mod.Attribute = Attribute;
+        Mod.ModifierOp = EGameplayModOp::Additive;
+        Mod.ModifierMagnitude = FGameplayEffectModifierMagnitude(Value);
+    };
+    Add(URTPSCombatAttributes::GetHealthAttribute(), MeadowCombat::Health);
+    Add(URTPSCombatAttributes::GetManaAttribute(), MeadowCombat::Mana);
+    Add(URTPSCombatAttributes::GetStaminaAttribute(), MeadowCombat::Stamina);
+    Add(URTPSCombatAttributes::GetPoiseAttribute(), MeadowCombat::Poise);
+}
+
+URTPSCombatTimedState::URTPSCombatTimedState()
+{
+    DurationPolicy = EGameplayEffectDurationType::HasDuration;
+    DurationMagnitude = FScalableFloat(1.f);
+}
+
+void URTPSCombatSystem::InitializeCombat(ARTPSCombatCharacter* Character)
+{
+    InitAbilityActorInfo(Character, Character);
+    if (Stats) return;
+    Stats = Character->Attributes;
+    AddAttributeSetSubobject(Stats.Get());
+    GetGameplayAttributeValueChangeDelegate(Stats->GetHealthAttribute()).AddUObject(this, &ThisClass::HealthChanged);
+    GetGameplayAttributeValueChangeDelegate(Stats->GetStaminaAttribute()).AddUObject(this, &ThisClass::StaminaChanged);
+    GetGameplayAttributeValueChangeDelegate(Stats->GetPoiseAttribute()).AddUObject(this, &ThisClass::PoiseChanged);
+    RegisterGameplayTagEvent(MeadowCombat::Staggered).AddUObject(this, &ThisClass::StaggerChanged);
+    if (Character->HasAuthority() && Character->IsA<ARTPSHero>())
+    {
+        GiveAbility(FGameplayAbilitySpec(URTPSRollAbility::StaticClass(), 1));
+    }
+}
+
+void URTPSCombatSystem::EndPlay(const EEndPlayReason::Type Reason)
+{
+    GetWorld()->GetTimerManager().ClearTimer(RegenTimer);
+    Super::EndPlay(Reason);
+}
+
+bool URTPSCombatSystem::IsDead() const { return HasMatchingGameplayTag(MeadowCombat::Dead); }
+bool URTPSCombatSystem::IsStaggered() const { return HasMatchingGameplayTag(MeadowCombat::Staggered); }
+bool URTPSCombatSystem::IsInvulnerable() const { return HasMatchingGameplayTag(MeadowCombat::Invulnerable); }
+bool URTPSCombatSystem::CanAct() const { return Stats && !IsDead() && !IsStaggered(); }
+
+void URTPSCombatSystem::ApplyDelta(URTPSCombatSystem* Source, float Health, float Mana, float Stamina, float Poise)
+{
+    const auto Spec = Source->MakeOutgoingSpec(URTPSCombatDelta::StaticClass(), 1.f, Source->MakeEffectContext());
+    Spec.Data->SetSetByCallerMagnitude(MeadowCombat::Health, Health);
+    Spec.Data->SetSetByCallerMagnitude(MeadowCombat::Mana, Mana);
+    Spec.Data->SetSetByCallerMagnitude(MeadowCombat::Stamina, Stamina);
+    Spec.Data->SetSetByCallerMagnitude(MeadowCombat::Poise, Poise);
+    ApplyGameplayEffectSpecToSelf(*Spec.Data);
+}
+
+void URTPSCombatSystem::TimedState(FGameplayTag Tag, float Seconds)
+{
+    if (!Stats || IsDead() || !FMath::IsFinite(Seconds) || Seconds <= 0.f) return;
+    const auto Spec = MakeOutgoingSpec(URTPSCombatTimedState::StaticClass(), 1.f, MakeEffectContext());
+    Spec.Data->DynamicGrantedTags.AddTag(Tag);
+    Spec.Data->SetDuration(Seconds, true);
+    ApplyGameplayEffectSpecToSelf(*Spec.Data);
+}
+
+void URTPSCombatSystem::GrantInvulnerability(float Seconds)
+{
+    TimedState(MeadowCombat::Invulnerable, Seconds);
+}
+
+bool URTPSCombatSystem::ApplyHit(ARTPSCombatCharacter* Source, ERTPSDamageKind Kind, float Damage, float PoiseDamage)
+{
+    if (!Stats || IsDead() || IsInvulnerable() || !FMath::IsFinite(Damage) || !FMath::IsFinite(PoiseDamage)
+        || Damage < 0.f || PoiseDamage < 0.f) return false;
+    // A source-less fire hit gets no attack bonus. Poise-only hits never touch HP.
+    const float Attack = IsValid(Source) ? Source->Attributes->GetAttackBonus() : 0.f;
+    const float Loss = Damage > 0.f ? FMath::Max(0.f, Damage + Attack - Stats->GetDefenseBonus()) : 0.f;
+    const float Before = Stats->GetHealth();
+    const float OldPoise = Stats->GetPoise();
+    if (Loss == 0.f && (PoiseDamage == 0.f || OldPoise == 0.f)) return false;
+    ApplyDelta(IsValid(Source) ? Source->Combat.Get() : this, -Loss, 0.f, 0.f, -PoiseDamage);
+    if (Before == Stats->GetHealth() && OldPoise == Stats->GetPoise()) return false;
+    if (!RTPSRuntimeTest::Directory().IsEmpty())
+    {
+        RTPSRuntimeTest::Emit(TEXT("damage_applied"), {
+            {TEXT("target"), GetNameSafe(GetAvatarActor())},
+            {TEXT("kind"), Kind == ERTPSDamageKind::Fire ? TEXT("fire") : TEXT("weapon")},
+            {TEXT("health_loss"), LexToString(Before - Stats->GetHealth())},
+            {TEXT("poise_loss"), LexToString(OldPoise - Stats->GetPoise())}
+        });
+    }
+    return true;
+}
+
+bool URTPSCombatSystem::Restore(float Health, float Mana)
+{
+    if (!Stats || IsDead() || !FMath::IsFinite(Health) || !FMath::IsFinite(Mana) || Health < 0 || Mana < 0) return false;
+    const float HP = Stats->GetHealth();
+    const float MP = Stats->GetMana();
+    ApplyDelta(this, Health, Mana, 0.f, 0.f);
+    return HP != Stats->GetHealth() || MP != Stats->GetMana();
+}
+
+bool URTPSCombatSystem::TryPayAction(ERTPSActionCost Action)
+{
+    if (!CanAct()) return false;
+    float Stamina = 0.f, Mana = 0.f;
+    switch (Action)
+    {
+    case ERTPSActionCost::Attack: Stamina = 15.f; break;
+    case ERTPSActionCost::Guard: Stamina = 10.f; break;
+    case ERTPSActionCost::Special: Mana = 25.f; break;
+    default: return false;
+    }
+    if (Stats->GetStamina() < Stamina || Stats->GetMana() < Mana) return false;
+    ApplyDelta(this, 0.f, -Mana, -Stamina, 0.f);
+    return true;
+}
+
+bool URTPSCombatSystem::PaySprint(float Seconds)
+{
+    if (!CanAct() || Seconds <= 0.f || Stats->GetStamina() <= 0.f) return false;
+    ApplyDelta(this, 0.f, 0.f, -12.f * Seconds, 0.f);
+    return Stats->GetStamina() > 0.f;
+}
+
+void URTPSCombatSystem::StaminaChanged(const FOnAttributeChangeData& Change)
+{
+    if (Change.NewValue >= Change.OldValue || IsDead()) return;
+    // Spending resets just this combatant's delay. No idle tick or stacked regeneration timers.
+    GetWorld()->GetTimerManager().SetTimer(RegenTimer, this, &ThisClass::RecoverStamina,
+        MeadowCombat::RegenStep, true, StaminaDelay + MeadowCombat::RegenStep);
+}
+
+void URTPSCombatSystem::RecoverStamina()
+{
+    if (CanAct() && Stats->GetStamina() < Stats->GetMaxStamina())
+    {
+        ApplyDelta(this, 0.f, 0.f, StaminaPerSecond * MeadowCombat::RegenStep, 0.f);
+    }
+    if (IsDead() || Stats->GetStamina() >= Stats->GetMaxStamina())
+        GetWorld()->GetTimerManager().ClearTimer(RegenTimer);
+}
+
+void URTPSCombatSystem::HealthChanged(const FOnAttributeChangeData& Change)
+{
+    if (Change.NewValue > 0.f || IsDead()) return;
+    AddLooseGameplayTag(MeadowCombat::Dead);
+    GetWorld()->GetTimerManager().ClearTimer(RegenTimer);
+    CancelAllAbilities();
+    RemoveActiveEffectsWithGrantedTags(FGameplayTagContainer(MeadowCombat::Staggered));
+    RemoveActiveEffectsWithGrantedTags(FGameplayTagContainer(MeadowCombat::Invulnerable));
+    auto* Character = CastChecked<ARTPSCombatCharacter>(GetAvatarActor());
+    Character->InterruptActions();
+    Character->GetCharacterMovement()->DisableMovement();
+    OnDied.Broadcast();
+}
+
+void URTPSCombatSystem::PoiseChanged(const FOnAttributeChangeData& Change)
+{
+    if (Change.NewValue > 0.f || IsDead() || IsStaggered() || Stats->GetHealth() <= 0.f) return;
+    TimedState(MeadowCombat::Staggered, StaggerDuration);
+}
+
+void URTPSCombatSystem::StaggerChanged(FGameplayTag Tag, int32 Count)
+{
+    if (IsDead() || !Stats) return;
+    if (Count > 0)
+    {
+        CancelAllAbilities();
+        CastChecked<ARTPSCombatCharacter>(GetAvatarActor())->InterruptActions();
+        OnStaggered.Broadcast();
+    }
+    else if (Stats->GetPoise() <= 0.f)
+    {
+        Stats->SetPoise(Stats->GetMaxPoise());
+    }
+}

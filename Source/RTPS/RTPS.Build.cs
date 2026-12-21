@@ -10,6 +10,7 @@ public class RTPS : ModuleRules
 	
 		PublicDependencyModuleNames.AddRange(new string[] { 
 			"Core", "CoreUObject", "Engine", "InputCore",
+			"GameplayAbilities", "GameplayTags", "GameplayTasks",
 			"EnhancedInput", "OnlineSubsystem", "OnlineSubsystemSteam", "OnlineSubsystemNull", "OnlineSubsystemUtils",
         });
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "AbilitySystemInterface.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/GameStateBase.h"
@@ -14,11 +15,23 @@ class ARTPSAshKnight;
 struct FInputActionValue;
 
 UCLASS(Abstract)
-class RTPS_API ARTPSCombatCharacter : public ACharacter
+class RTPS_API ARTPSCombatCharacter : public ACharacter, public IAbilitySystemInterface
 {
     GENERATED_BODY()
 public:
     ARTPSCombatCharacter();
+    virtual void BeginPlay() override;
+    virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
+    virtual float TakeDamage(float DamageAmount, const FDamageEvent& DamageEvent,
+        AController* EventInstigator, AActor* DamageCauser) override;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Combat")
+    TObjectPtr<class URTPSCombatSystem> Combat;
+
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Combat")
+    TObjectPtr<class URTPSCombatAttributes> Attributes;
+
+    virtual void InterruptActions();
 };
 
 UCLASS()
@@ -50,6 +63,8 @@ public:
     void RefreshGameplayInput();
 
 private:
+    friend class URTPSRollAbility;
+    virtual void InterruptActions() override;
     void Move(const FInputActionValue& Value);
     void Look(const FInputActionValue& Value);
     void Sprint(const FInputActionValue& Value);
@@ -68,6 +83,9 @@ private:
     UPROPERTY() TObjectPtr<UAnimSequence> RollAnimation;
     TWeakObjectPtr<class UEnhancedInputLocalPlayerSubsystem> AppliedInput;
     FVector2D MoveAxis = FVector2D::ZeroVector;
+    FVector RollDirection = FVector::ZeroVector;
+    bool bSprintHeld = false;
+    float SprintTime = 0.f;
     bool bRollRequested = false;
     uint16 RollSource = 0;
 };

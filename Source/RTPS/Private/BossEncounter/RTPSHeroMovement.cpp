@@ -1,6 +1,8 @@
 #include "BossEncounter/RTPSBossEncounter.h"
 
 #include "Animation/AnimSequence.h"
+#include "BossEncounter/RTPSCombatSystem.h"
+#include "BossEncounter/RTPSCombatEffects.h"
 #include "BossEncounter/RTPSMeadowBendComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "EnhancedInputComponent.h"
@@ -29,6 +31,7 @@ void ARTPSHero::RefreshGameplayInput()
     }
     MoveAxis = FVector2D::ZeroVector;
     bRollRequested = false;
+    bSprintHeld = false;
     GetCharacterMovement()->MaxWalkSpeed = 330.f;
     StopJumping();
 }
@@ -73,7 +76,7 @@ void ARTPSHero::Look(const FInputActionValue& Value)
 
 void ARTPSHero::Sprint(const FInputActionValue& Value)
 {
-    GetCharacterMovement()->MaxWalkSpeed = Value.Get<bool>() ? 650.f : 330.f;
+    bSprintHeld = Value.Get<bool>() && Combat->CanAct();
 }
 
 void ARTPSHero::ToggleLock()
@@ -83,7 +86,7 @@ void ARTPSHero::ToggleLock()
 
 void ARTPSHero::RequestRoll()
 {
-    if (!bRolling && GetCharacterMovement()->IsMovingOnGround()) bRollRequested = true;
+    if (Combat->CanAct() && !bRolling && GetCharacterMovement()->IsMovingOnGround()) bRollRequested = true;
 }
 
 void ARTPSHero::BeginRoll(const FVector& Direction)
@@ -119,11 +122,24 @@ void ARTPSHero::EndRoll()
     GetMesh()->SetAnimationMode(EAnimationMode::AnimationBlueprint);
 }
 
+void ARTPSHero::InterruptActions()
+{
+    bRollRequested = false;
+    bSprintHeld = false;
+    GetCharacterMovement()->MaxWalkSpeed = 330.f;
+    if (bRolling)
+    {
+        GetCharacterMovement()->RemoveRootMotionSourceByID(RollSource);
+        EndRoll();
+    }
+    Super::InterruptActions();
+}
+
 void ARTPSHero::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
     const auto* PC = Cast<ARTPSBossPlayerController>(Controller);
-    if (!PC || !IsLocallyControlled()) return;
+    if (!PC || !IsLocallyControlled() || !Combat->CanAct()) return;
     auto* Movement = GetCharacterMovement();
     if (bRolling && !Movement->GetRootMotionSourceByID(RollSource)) EndRoll();
 
@@ -132,11 +148,24 @@ void ARTPSHero::Tick(float DeltaSeconds)
     // Resolve both actions after Enhanced Input dispatch, even on a simultaneous direction + roll.
     if (bRollRequested && !bRolling && Movement->IsMovingOnGround() && !bPressedJump)
     {
-        BeginRoll(Input.IsNearlyZero() ? GetActorForwardVector() : Input.GetSafeNormal());
+        RollDirection = Input.GetSafeNormal();
+        Combat->TryActivateAbilityByClass(URTPSRollAbility::StaticClass());
     }
     bRollRequested = false;
     if (bRolling) return;
 
+    const bool bSprintInput = bSprintHeld && !Input.IsNearlyZero() && Movement->IsMovingOnGround();
+    if (bSprintInput && Movement->Velocity.SizeSquared2D() > 1.f)
+    {
+        // Preserve fractions across short taps and avoid applying effects every frame.
+        SprintTime += DeltaSeconds;
+        if (SprintTime >= 0.1f)
+        {
+            if (!Combat->PaySprint(SprintTime)) bSprintHeld = false;
+            SprintTime = 0.f;
+        }
+    }
+    Movement->MaxWalkSpeed = bSprintInput && bSprintHeld ? 650.f : 330.f;
     const auto* Focus = PC->LockTarget.Get();
     Movement->bOrientRotationToMovement = !Focus;
     if (Focus) SetActorRotation((Focus->GetActorLocation() - GetActorLocation()).GetSafeNormal2D().Rotation());
@@ -145,7 +174,7 @@ void ARTPSHero::Tick(float DeltaSeconds)
 
 bool ARTPSHero::CanJumpInternal_Implementation() const
 {
-    return !bRolling && Super::CanJumpInternal_Implementation();
+    return Combat->CanAct() && !bRolling && Super::CanJumpInternal_Implementation();
 }
 
 void ARTPSHero::Landed(const FHitResult& Hit)
@@ -156,7 +185,7 @@ void ARTPSHero::Landed(const FHitResult& Hit)
 
 bool ARTPSBossPlayerController::InRange(const ARTPSAshKnight* Target) const
 {
-    return GetPawn() && IsValid(Target) && !Target->IsActorBeingDestroyed()
+    return GetPawn() && IsValid(Target) && !Target->IsActorBeingDestroyed() && !Target->Combat->IsDead()
         && GetPawn()->GetSquaredDistanceTo(Target) <= FMath::Square(LockRange);
 }
 

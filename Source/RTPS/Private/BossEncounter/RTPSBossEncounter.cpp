@@ -2,6 +2,9 @@
 
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimSequence.h"
+#include "BossEncounter/RTPSCombatAttributes.h"
+#include "BossEncounter/RTPSCombatSystem.h"
+#include "Engine/DamageEvents.h"
 #include "BossEncounter/RTPSMeadowBendComponent.h"
 #include "InputAction.h"
 #include "InputMappingContext.h"
@@ -26,6 +29,8 @@ void RecordMeadowStart(ARTPSHero& Hero, ARTPSAshKnight& Knight);
 
 ARTPSCombatCharacter::ARTPSCombatCharacter()
 {
+    Combat = CreateDefaultSubobject<URTPSCombatSystem>(TEXT("Combat"));
+    Attributes = CreateDefaultSubobject<URTPSCombatAttributes>(TEXT("CombatAttributes"));
     GetCapsuleComponent()->InitCapsuleSize(42.f, 96.f);
     GetMesh()->SetRelativeLocationAndRotation(FVector(0, 0, -96), FRotator(0, -90, 0));
     GetMesh()->SetRenderCustomDepth(true);
@@ -36,6 +41,37 @@ ARTPSCombatCharacter::ARTPSCombatCharacter()
         TEXT("/Game/Characters/Mannequins/Animations/ABP_Manny.ABP_Manny_C"));
     GetMesh()->SetSkeletalMesh(Body.Object);
     GetMesh()->SetAnimInstanceClass(Idle.Class);
+}
+
+UAbilitySystemComponent* ARTPSCombatCharacter::GetAbilitySystemComponent() const
+{
+    return Combat;
+}
+
+void ARTPSCombatCharacter::BeginPlay()
+{
+    Combat->InitializeCombat(this);
+    Super::BeginPlay();
+}
+
+void ARTPSCombatCharacter::InterruptActions()
+{
+    StopJumping();
+    ConsumeMovementInputVector();
+    GetCharacterMovement()->StopMovementImmediately();
+}
+
+float ARTPSCombatCharacter::TakeDamage(float DamageAmount, const FDamageEvent& DamageEvent,
+    AController* EventInstigator, AActor* DamageCauser)
+{
+    if (!CanBeDamaged()) return 0.f;
+    auto* Attacker = Cast<ARTPSCombatCharacter>(DamageCauser);
+    if (!Attacker && EventInstigator) Attacker = Cast<ARTPSCombatCharacter>(EventInstigator->GetPawn());
+    const bool bFire = DamageEvent.DamageTypeClass && DamageEvent.DamageTypeClass->IsChildOf(URTPSFireDamageType::StaticClass());
+    const float Before = Attributes->GetHealth();
+    if (!Combat->ApplyHit(Attacker, bFire ? ERTPSDamageKind::Fire : ERTPSDamageKind::Weapon, DamageAmount, 0.f))
+        return 0.f;
+    return Super::TakeDamage(Before - Attributes->GetHealth(), DamageEvent, EventInstigator, DamageCauser);
 }
 
 ARTPSHero::ARTPSHero()

@@ -16,6 +16,7 @@ ARTPSBossPlayerController::ARTPSBossPlayerController()
 void ARTPSBossPlayerController::SetupInputComponent()
 {
     Super::SetupInputComponent();
+    InputComponent->BindKey(EKeys::K, IE_Pressed, this, &ThisClass::ToggleLayoutEdit);
     InputComponent->BindKey(EKeys::H, IE_Pressed, this, &ThisClass::ToggleMeadowHUD);
 }
 
@@ -26,11 +27,15 @@ void ARTPSBossPlayerController::InitializeMeadowHUD(ARTPSHero& Hero, ARTPSAshKni
     HUDModel->Start(*this, Hero, Knight);
     RebuildMeadowHUD();
     CaptureMeadowHUD(TEXT("initial"));
+#if UE_BUILD_DEVELOPMENT
+    extern void StartMeadowLayoutProbe(ARTPSBossPlayerController&);
+    if (!RTPSRuntimeTest::Directory().IsEmpty()) StartMeadowLayoutProbe(*this);
+#endif
 }
 
 void ARTPSBossPlayerController::RebuildMeadowHUD()
 {
-    if (!IsLocalController() || !HUDModel) return;
+    if (!IsLocalController() || !HUDModel || (MeadowHUD && MeadowHUD->IsEditingLayout())) return;
     const auto Class = MeadowHUDClass.LoadSynchronous();
     if (!Class)
     {
@@ -49,6 +54,13 @@ void ARTPSBossPlayerController::RebuildMeadowHUD()
     MeadowHUD->SetVisibility(GetHUD() && !GetHUD()->bShowHUD ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 }
 
+void ARTPSBossPlayerController::ToggleLayoutEdit()
+{
+    if (!MeadowHUD) return;
+    if (MeadowHUD->IsEditingLayout()) MeadowHUD->EndLayoutEdit(false);
+    else MeadowHUD->BeginLayoutEdit();
+}
+
 void ARTPSBossPlayerController::ToggleMeadowHUD()
 {
     if (auto* HUD = GetHUD()) HUD->ShowHUD();
@@ -56,8 +68,9 @@ void ARTPSBossPlayerController::ToggleMeadowHUD()
 
 void ARTPSDuelHUD::ShowHUD()
 {
-    Super::ShowHUD();
     auto* PC = Cast<ARTPSBossPlayerController>(GetOwningPlayerController());
+    if (PC && PC->MeadowHUD && PC->MeadowHUD->IsEditingLayout()) return;
+    Super::ShowHUD();
     if (PC && PC->MeadowHUD)
         PC->MeadowHUD->SetVisibility(bShowHUD ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 }
@@ -66,6 +79,7 @@ void ARTPSBossPlayerController::EndPlay(const EEndPlayReason::Type Reason)
 {
     if (MeadowHUD)
     {
+        if (MeadowHUD->IsEditingLayout()) MeadowHUD->EndLayoutEdit(false);
         MeadowHUD->Bind(nullptr);
         MeadowHUD->RemoveFromParent();
         MeadowHUD = nullptr;

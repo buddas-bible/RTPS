@@ -97,7 +97,7 @@ bool URTPSBladeComponent::StartSwing(ERTPSStrike Type)
     auto* Owner = CastChecked<ARTPSCombatCharacter>(GetOwner());
     auto* State = GetWorld()->GetGameState<ARTPSBossGameState>();
     auto* Anim = Owner->GetMesh()->GetAnimInstance();
-    if (!Swing || !Anim || !State || !State->bEncounterReady || Owner->Combat->IsGuarding() ||
+    if (!Swing || !Anim || !State || !State->bEncounterReady || State->bLayoutEditing || Owner->Combat->IsGuarding() ||
         Owner->Attributes->GetStamina() < Spec.Cost ||
         State->Result != ERTPSDuelResult::Fighting || !Owner->GetCharacterMovement()->IsMovingOnGround() ||
         !Owner->Combat->CanAct()) return false;
@@ -116,6 +116,7 @@ bool URTPSBladeComponent::StartSwing(ERTPSStrike Type)
     bQueuedLight = false;
     PressureCount = 0;
     PressurePoint = PressureDirection = FVector::ZeroVector;
+    if (bHeavy) State->bInCombat = true;
     AttackId = ++State->LastAttackId;
     HitTargets.Reset();
     Samples = Contacts = DamageEvents = GrassRoots = GrassPieces = 0;

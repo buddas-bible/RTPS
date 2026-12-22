@@ -45,6 +45,10 @@ void URTPSBossHUDRoot::BuildLayout()
     auto Element = [&](FName Id, double Ax, double Ay, int X, int Y, int W, int H) -> FRTPSHUDPart&
     {
         auto& Part = Parts.Add(Id);
+        Order.Add(Id);
+        Part.HomeAnchor = {Ax,Ay};
+        Part.HomeOffset = {double(X),double(Y)};
+        Part.Size = {double(W),double(H)};
         Part.Panel = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), Id);
         auto* PanelSlot = Place(Canvas, Part.Panel, X,Y,W,H);
         PanelSlot->SetAnchors(FAnchors(Ax,Ay));
@@ -160,6 +164,7 @@ void URTPSBossHUDRoot::BuildLayout()
         CastChecked<UCanvasPanelSlot>(Number->Slot)->SetAlignment({.5,.5});
         Numbers.Add(Number);
     }
+    BuildVariants();
 }
 
 void URTPSBossHUDRoot::Bind(URTPSBossHUDModel* Source)
@@ -167,8 +172,10 @@ void URTPSBossHUDRoot::Bind(URTPSBossHUDModel* Source)
     if (Model) Model->Changed.RemoveAll(this);
     Model = Source;
     if (!Model) return;
+    bRecovered = !Applied.Load();
     Model->Changed.AddUObject(this, &ThisClass::Refresh);
     for (const auto& Entry : Model->Values) Refresh(Entry.Key);
+    UpdateLayout();
     DamageUpdates = 0; // A snapshot is not a new hit.
 }
 
@@ -185,10 +192,20 @@ void URTPSBossHUDRoot::Refresh(FName Id)
     const auto& Row = Model->Values.FindChecked(Id);
     Displayed.Add(Id, Row);
     if (Id == TEXT("CombatLog")) ++DamageUpdates;
-    if (Part->Label) Part->Label->SetText(FText::FromString(Row.Text));
+    if (Part->Label)
+    {
+        FString Value = Row.Text;
+        if (bEditing && Value.IsEmpty())
+        {
+            if (Id == TEXT("CombatLog")) Value = TEXT("전투 로그");
+            else if (Id == TEXT("Notification")) Value = TEXT("전투 알림");
+            else if (Id == TEXT("Effects")) Value = TEXT("가드   ·   반격 가능");
+        }
+        Part->Label->SetText(FText::FromString(Value));
+    }
     if (Part->Bar) Part->Bar->SetPercent(Row.Fraction);
     if (Part->Pointer) Part->Pointer->SetVisibility(Row.Maximum > .001f ? Passive : ESlateVisibility::Collapsed);
-    Part->Panel->SetVisibility(Row.bShown ? Passive : ESlateVisibility::Collapsed);
+    if (View.X > 0) UpdatePanel(Id);
 }
 
 UWidget* URTPSBossHUDRoot::GetElementPanel(FName ElementId) const
@@ -214,19 +231,33 @@ void URTPSBossHUDRoot::NativeTick(const FGeometry& Geometry, float Delta)
     Super::NativeTick(Geometry, Delta);
     auto* PC = Cast<ARTPSBossPlayerController>(GetOwningPlayer());
     if (!PC || !Model) return;
-    // Only camera-dependent elements and transient hits need per-frame work.
+    const auto* Encounter = PC->GetWorld()->GetGameState<ARTPSBossGameState>();
+    if (bEditing && (!Encounter || Encounter->bInCombat || Encounter->Result != ERTPSDuelResult::Fighting))
+        EndLayoutEdit(false);
+    const FVector2D Size = Geometry.GetLocalSize();
+    if ((Size.X > 0 && !Size.Equals(View, .1)) || (Encounter && Encounter->bInCombat != bCombat))
+        UpdateLayout();
+    if (bEditing) return;
     auto& Wind = Parts.FindChecked(TEXT("Wind"));
     const float Yaw = PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraRotation().Yaw : PC->GetControlRotation().Yaw;
     Wind.Pointer->SetRenderTransformAngle(Displayed.FindChecked(TEXT("Wind")).Value - Yaw);
-    auto Project = [&](UWidget* Panel, FVector Location, FVector2D Bias)
+    auto Project = [&](FName Id, UWidget* Panel, FVector Location, FVector2D Bias)
     {
         FVector2D Screen;
         const bool Seen = UWidgetLayoutLibrary::ProjectWorldLocationToWidgetPosition(PC, Location, Screen, true);
         Panel->SetVisibility(Seen ? Passive : ESlateVisibility::Collapsed);
-        if (Seen) CastChecked<UCanvasPanelSlot>(Panel->Slot)->SetPosition(Screen + Bias);
+        if (Seen) ProjectPart(Id, Screen + Bias, *Panel);
     };
-    if (PC->LockTarget.IsValid() && Displayed.FindChecked(TEXT("LockOn")).bShown)
-        Project(GetElementPanel(TEXT("LockOn")), PC->LockTarget->GetActorLocation()+FVector(0,0,44), FVector2D::ZeroVector);
+    if (Applied.At(TEXT("Wind")).Form && Wind.Variant) Wind.Variant->SetRenderTransformAngle(-Yaw);
+    // A target behind the camera is collapsed for that frame. Retry when it comes back into view.
+    auto CanProject = [&](FName Id)
+    {
+        return Displayed.FindChecked(Id).bShown && Applied.At(Id).AllowsDisplay(bCombat);
+    };
+    if (Applied.At(TEXT("Stamina")).Form && CanProject(TEXT("Stamina")) && PC->GetPawn())
+        Project(TEXT("Stamina"), GetElementPanel(TEXT("Stamina")), PC->GetPawn()->GetActorLocation(), {95,-30});
+    if (PC->LockTarget.IsValid() && CanProject(TEXT("LockOn")))
+        Project(TEXT("LockOn"), GetElementPanel(TEXT("LockOn")), PC->LockTarget->GetActorLocation()+FVector(0,0,44), FVector2D::ZeroVector);
 
     const double Now = PC->GetWorld()->GetTimeSeconds();
     for (int32 I = 0; I < Numbers.Num(); ++I)
@@ -242,6 +273,6 @@ void URTPSBossHUDRoot::NativeTick(const FGeometry& Geometry, float Delta)
         Label->SetRenderOpacity(1.f - FMath::SmoothStep(.6f, 1.f, Age));
         Label->SetColorAndOpacity(FSlateColor(Hit.bPlayer ? Coral : Gold));
         Label->SetText(FText::AsNumber(FMath::CeilToInt(Hit.Damage)));
-        Project(Label, Hit.Location, FVector2D((I%3-1)*30, -Age*72 - I*12));
+        Project(TEXT("DamageNumbers"), Label, Hit.Location, FVector2D((I%3-1)*30, -Age*72 - I*12));
     }
 }

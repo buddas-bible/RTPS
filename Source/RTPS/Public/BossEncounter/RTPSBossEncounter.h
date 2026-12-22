@@ -142,6 +142,7 @@ public:
     void RebuildMeadowHUD();
     UFUNCTION(BlueprintCallable, Category="MeadowHUD")
     void ToggleMeadowHUD();
+    void ToggleLayoutEdit();
     UFUNCTION(BlueprintCallable, Category="MeadowHUD")
     void CaptureMeadowHUD(FName Step);
 
@@ -175,6 +176,8 @@ class RTPS_API ARTPSBossGameState : public AGameStateBase
 public:
     UPROPERTY(BlueprintReadOnly, Category="Encounter")
     bool bEncounterReady = false;
+    bool bLayoutEditing = false;
+    bool bInCombat = false;
     DECLARE_MULTICAST_DELEGATE_OneParam(FDuelEnded, bool);
     FDuelEnded OnDuelEnded;
     UPROPERTY(BlueprintReadOnly, Category="Encounter") ERTPSDuelResult Result = ERTPSDuelResult::Fighting;

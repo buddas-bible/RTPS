@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
+#include "BossEncounter/RTPSHUDLayout.h"
 #include "RTPSBossHUD.generated.h"
 
 class ARTPSHero;
@@ -75,6 +76,16 @@ struct FRTPSHUDPart
     UPROPERTY() TObjectPtr<UTextBlock> Label;
     UPROPERTY() TObjectPtr<UProgressBar> Bar;
     UPROPERTY() TObjectPtr<UCanvasPanel> Pointer;
+    UPROPERTY() TObjectPtr<UCanvasPanel> Variant;
+    UPROPERTY() TObjectPtr<UTextBlock> AlternateText;
+    UPROPERTY() TArray<TObjectPtr<class UImage>> Segments;
+    UPROPERTY() TArray<TObjectPtr<UTextBlock>> Badges;
+    FVector2D HomeAnchor = FVector2D::ZeroVector;
+    FVector2D HomeOffset = FVector2D::ZeroVector;
+    FVector2D Size = FVector2D::ZeroVector;
+    FBox2D Bounds = FBox2D(ForceInit);
+    int32 OriginalChildren = 0;
+    int32 LastForm = INDEX_NONE;
 };
 
 UCLASS(Blueprintable)
@@ -83,6 +94,17 @@ class RTPS_API URTPSBossHUDRoot : public UUserWidget
     GENERATED_BODY()
 public:
     void Bind(URTPSBossHUDModel* Source);
+    bool BeginLayoutEdit();
+    void EndLayoutEdit(bool bApply);
+    bool IsEditingLayout() const { return bEditing; }
+    void UpdateLayout();
+    virtual FReply NativeOnMouseButtonDown(const FGeometry& Geo, const FPointerEvent& Event) override;
+    virtual FReply NativeOnMouseButtonUp(const FGeometry& Geo, const FPointerEvent& Event) override;
+    virtual FReply NativeOnMouseMove(const FGeometry& Geo, const FPointerEvent& Event) override;
+    virtual FReply NativeOnMouseWheel(const FGeometry& Geo, const FPointerEvent& Event) override;
+    virtual FReply NativeOnKeyDown(const FGeometry& Geo, const FKeyEvent& Event) override;
+    virtual int32 NativePaint(const FPaintArgs& Args, const FGeometry& Geo, const FSlateRect& Cull,
+        FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle& Style, bool bEnabled) const override;
     UFUNCTION(BlueprintPure, Category="MeadowHUD")
     FRTPSHUDReading ReadElement(FName ElementId) const;
     UFUNCTION(BlueprintPure, Category="MeadowHUD")
@@ -95,7 +117,35 @@ protected:
     virtual void NativeDestruct() override;
     virtual void NativeTick(const FGeometry& Geometry, float Delta) override;
 private:
+    friend struct FRTPSLayoutProbe;
     void BuildLayout();
+    void BuildVariants();
+    void UpdateVariant(FName Id, FRTPSHUDPart& Part, const FRTPSHUDReading& Row);
+    void UpdatePanel(FName Id);
+    void ProjectPart(FName Id, FVector2D Point, UWidget& Widget);
+    void Command(EMeadowCommand Action);
+    void Controls();
+    void PointerDown(FVector2D Point);
+    void PointerMove(FVector2D Point);
+    void PointerUp();
+    void MoveSelected(FVector2D Center, bool bAlign);
+    FMeadowProfile Applied, Draft;
+    FMeadowProfile& Profile() { return bEditing ? Draft : Applied; }
+    bool bEditing = false;
+    bool bDragging = false;
+    bool bSnap = true;
+    bool bBottom = false;
+    bool bSaveFailed = false;
+    bool bRecovered = false;
+    bool bCombat = false;
+    FName Selected = TEXT("HeroHP");
+    TArray<FName> Order;
+    TArray<FMeadowControl> Buttons;
+    FVector2D DragOffset = FVector2D::ZeroVector;
+    FVector2D Guides = FVector2D(-1,-1);
+    FVector2D View = FVector2D::ZeroVector;
+    FBox2D Safe = FBox2D(ForceInit);
+    float UIScale = 1.f;
     void Refresh(FName Id);
     UPROPERTY(Transient) TObjectPtr<URTPSBossHUDModel> Model;
     UPROPERTY(Transient) TMap<FName, FRTPSHUDPart> Parts;

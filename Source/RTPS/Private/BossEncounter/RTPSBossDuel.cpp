@@ -46,6 +46,7 @@ void ARTPSBossGameMode::Tick(float DeltaSeconds)
         auto* Victim = Strike.Target.Get();
         auto* Source = Strike.Source.Get();
         if (!Source || !Victim) continue;
+        State->bInCombat = true;
         if (Victim->Combat->ReceiveStrike(*Source, Strike.Type, Strike.AttackId, Strike.bCounter))
         {
             ++Source->Blade->DamageEvents;
@@ -57,6 +58,7 @@ void ARTPSBossGameMode::Tick(float DeltaSeconds)
     {
         const bool Lost = Hero->Combat->IsDead();
         State->Result = Lost ? ERTPSDuelResult::Defeat : ERTPSDuelResult::Victory;
+        State->bInCombat = false;
         ++State->Decisions;
         State->OnDuelEnded.Broadcast(!Lost);
         Hero->InterruptActions();
@@ -71,7 +73,11 @@ void ARTPSBossGameMode::Tick(float DeltaSeconds)
     if (Hero->Blade->AttackId != LastHeroSwing)
     {
         LastHeroSwing = Hero->Blade->AttackId;
-        if (CounterAt == 0 && Knight->GetSquaredDistanceTo(Hero) <= FMath::Square(255.f)) CounterAt = Now + 0.55;
+        if (CounterAt == 0 && Knight->GetSquaredDistanceTo(Hero) <= FMath::Square(255.f))
+        {
+            State->bInCombat = true;
+            CounterAt = Now + 0.55;
+        }
     }
     if (CounterAt > 0 && Now >= CounterAt && !Knight->Blade->bAttacking &&
         Knight->GetSquaredDistanceTo(Hero) <= FMath::Square(255.f) && Knight->Combat->CanAct())

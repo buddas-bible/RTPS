@@ -100,7 +100,7 @@ void ARTPSHero::ToggleLock()
 bool ARTPSHero::CanStartAction() const
 {
     const auto* State = GetWorld()->GetGameState<ARTPSBossGameState>();
-    return State && State->bEncounterReady && State->Result == ERTPSDuelResult::Fighting &&
+    return State && State->bEncounterReady && !State->bLayoutEditing && State->Result == ERTPSDuelResult::Fighting &&
         Combat->CanAct() && !bRolling && !bRollRequested && !bPressedJump &&
         GetCharacterMovement()->IsMovingOnGround();
 }

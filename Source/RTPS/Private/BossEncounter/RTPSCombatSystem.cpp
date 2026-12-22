@@ -106,7 +106,7 @@ bool URTPSCombatSystem::ConsumeCounter()
     return true;
 }
 
-bool URTPSCombatSystem::ReceiveStrike(ARTPSCombatCharacter& Source, ERTPSStrike Type, int32 AttackId, bool bCounter)
+bool URTPSCombatSystem::ReceiveStrike(ARTPSCombatCharacter& Source, ERTPSStrike Type, int32 AttackId, bool bCounter, bool bParryable)
 {
     if (!Stats || IsDead()) return false;
     auto* Target = CastChecked<ARTPSCombatCharacter>(GetAvatarActor());
@@ -117,7 +117,7 @@ bool URTPSCombatSystem::ReceiveStrike(ARTPSCombatCharacter& Source, ERTPSStrike 
     const float Facing = FVector::DotProduct(Target->GetActorForwardVector(), Incoming);
     DefenseAge = IsInvulnerable() ? Now - RollStart : IsGuarding() ? Now - GuardStart : -1;
     LastDefense = RTPSStrike::Defend(IsInvulnerable(), Hero && Hero->bRolling, DefenseAge,
-        IsGuarding(), Facing, DefenseAge, Spec.bParryable, Stats->GetStamina());
+        IsGuarding(), Facing, DefenseAge, bParryable, Stats->GetStamina());
     ++ResolvedStrikes;
     if (!RTPSRuntimeTest::Directory().IsEmpty())
     {
@@ -147,7 +147,7 @@ bool URTPSCombatSystem::ReceiveStrike(ARTPSCombatCharacter& Source, ERTPSStrike 
         Target->InterruptActions();
         break;
     case ERTPSDefense::Hit:
-        return ApplyHit(&Source, ERTPSDamageKind::Weapon, Spec.Damage + (bCounter ? 14 : 0),
+        return ApplyHit(&Source, RTPSStrike::Flame(Type) ? ERTPSDamageKind::Fire : ERTPSDamageKind::Weapon, Spec.Damage + (bCounter ? 14 : 0),
             Spec.Poise + (bCounter ? 25 : 0), AttackId);
     default: break;
     }
@@ -180,6 +180,7 @@ void URTPSCombatSystem::GrantInvulnerability(float Seconds)
 
 bool URTPSCombatSystem::ApplyHit(ARTPSCombatCharacter* Source, ERTPSDamageKind Kind, float Damage, float PoiseDamage, int32 AttackId)
 {
+    if (const auto* State=GetWorld()->GetGameState<ARTPSBossGameState>(); State && State->bTransitioning) return false;
     if (!Stats || IsDead() || IsInvulnerable() || !FMath::IsFinite(Damage) || !FMath::IsFinite(PoiseDamage)
         || Damage < 0.f || PoiseDamage < 0.f) return false;
     // A source-less fire hit gets no attack bonus. Poise-only hits never touch HP.

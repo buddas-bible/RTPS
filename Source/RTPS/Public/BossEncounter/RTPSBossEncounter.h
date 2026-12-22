@@ -126,6 +126,8 @@ class RTPS_API ARTPSAshKnight : public ARTPSCombatCharacter
     GENERATED_BODY()
 public:
     ARTPSAshKnight();
+    UPROPERTY(VisibleAnywhere,BlueprintReadOnly,Category="Combat")
+    TObjectPtr<class URTPSKnightPatternComponent> Patterns;
     UFUNCTION(BlueprintCallable, Category="Combat")
     bool Attack(bool bSmash);
 };
@@ -188,6 +190,11 @@ public:
     bool bEncounterReady = false;
     bool bLayoutEditing = false;
     bool bInCombat = false;
+    UPROPERTY(BlueprintReadOnly,Category="Encounter") int32 BossPhase = 1;
+    UPROPERTY(BlueprintReadOnly,Category="Encounter") int32 PhaseChanges = 0;
+    UPROPERTY(BlueprintReadOnly,Category="Encounter") bool bTransitioning = false;
+    DECLARE_MULTICAST_DELEGATE_OneParam(FPhaseChanged, int32);
+    FPhaseChanged OnPhaseChanged;
     DECLARE_MULTICAST_DELEGATE_OneParam(FDuelEnded, bool);
     FDuelEnded OnDuelEnded;
     UPROPERTY(BlueprintReadOnly, Category="Encounter") ERTPSDuelResult Result = ERTPSDuelResult::Fighting;
@@ -216,11 +223,13 @@ public:
     ARTPSBossGameMode();
     virtual void Tick(float DeltaSeconds) override;
     void QueueStrike(ARTPSCombatCharacter* Source, ARTPSCombatCharacter* Target, int32 AttackId);
+    void CancelKnightStrikes();
     void Retry();
     virtual AActor* ChoosePlayerStart_Implementation(AController* Player) override;
     virtual void BeginPlay() override;
 
 private:
+    friend struct FRTPSPatternProbe;
     struct FStrike
     {
         TWeakObjectPtr<ARTPSCombatCharacter> Source;
@@ -228,11 +237,9 @@ private:
         int32 AttackId;
         ERTPSStrike Type;
         bool bCounter;
+        bool bParryable;
     };
     TArray<FStrike> Strikes;
-    int32 LastHeroSwing = 0;
-    double CounterAt = 0;
-    bool bNextSmash = false;
     bool bRestarting = false;
     void PrepareEncounter();
     FTimerHandle PrepareTimer;

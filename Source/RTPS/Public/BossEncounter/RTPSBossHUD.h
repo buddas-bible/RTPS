@@ -64,6 +64,7 @@ private:
     void Status();
     void Lock(bool bActive);
     void Outcome(bool bWon);
+    void PhaseChanged(int32 Phase);
     void Damage(float Amount, bool bPlayer);
     void Advance();
     void UpdateNumbers();

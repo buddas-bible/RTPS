@@ -1,4 +1,5 @@
 #include "BossEncounter/RTPSBossEncounter.h"
+#include "BossEncounter/RTPSKnightPatterns.h"
 
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimSequence.h"
@@ -148,6 +149,7 @@ ARTPSHero::ARTPSHero()
 
 ARTPSAshKnight::ARTPSAshKnight()
 {
+    Patterns = CreateDefaultSubobject<URTPSKnightPatternComponent>(TEXT("KnightPatterns"));
     static ConstructorHelpers::FObjectFinder<UAnimSequence> Cleave(TEXT("/Game/BossEncounter/Animations/A_KnightCleave"));
     Blade->Equip(true, Cleave.Object);
     AutoPossessAI = EAutoPossessAI::Disabled;
@@ -223,10 +225,18 @@ void ARTPSBossGameMode::PrepareEncounter()
     PC->SetControlRotation(FRotator(-7, Direction.Rotation().Yaw, 0));
     State->AttemptId = FGuid::NewGuid();
     State->AshKnight = Knight;
+    if (!Knight->Patterns->Initialize(*Hero,*State))
+    {
+        UE_LOG(LogTemp,Error,TEXT("[BossMeadow] Invalid DA_Encounter or DA_Pattern"));
+        RTPSRuntimeTest::Emit(TEXT("world_failed"),{{TEXT("step"),TEXT("pattern_assets")}});
+        return;
+    }
     State->bEncounterReady = true;
     PC->InitializeMeadowHUD(*Hero, *Knight);
     UE_LOG(LogTemp, Display, TEXT("[BossMeadow] Ready in %s"), *World->GetMapName());
 #if UE_BUILD_DEVELOPMENT
     if (!RTPSRuntimeTest::Directory().IsEmpty()) RecordMeadowStart(*Hero, *Knight);
+    extern void StartKnightPatternProbe(ARTPSBossGameMode&);
+    StartKnightPatternProbe(*this);
 #endif
 }

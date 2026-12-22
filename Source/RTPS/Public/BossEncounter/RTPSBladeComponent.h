@@ -23,6 +23,10 @@ public:
     bool IsEquipped() const { return bEquipped; }
     bool SetEquipped(bool bNewEquipped);
     bool StartSwing(ERTPSStrike Type);
+    bool BeginRush(ERTPSStrike Type, const FVector& Direction);
+    void SampleRush(const FVector& Direction);
+    void EndRush();
+    bool bParryable = false;
     bool RequestLight();
     bool CanCancel() const;
     void AdvanceChain();
@@ -50,6 +54,8 @@ public:
     UPROPERTY(BlueprintReadOnly, Category="Blade") bool bInterrupted = false;
 
 private:
+    bool bRushing = false;
+    FQuat GripRotation = FQuat::Identity;
     bool bEquipped = true;
     UPROPERTY() TObjectPtr<UAnimSequence> Swing;
     UPROPERTY() TObjectPtr<UAnimMontage> Montage;

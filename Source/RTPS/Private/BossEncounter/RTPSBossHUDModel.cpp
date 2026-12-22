@@ -41,7 +41,9 @@ void URTPSBossHUDModel::Start(ARTPSBossPlayerController& PC, ARTPSHero& Player, 
         ASC->OnHealthDamage.AddUObject(this, &ThisClass::Damage, bPlayer);
     }
     PC.OnLockChanged.AddUObject(this, &ThisClass::Lock);
-    PC.GetWorld()->GetGameState<ARTPSBossGameState>()->OnDuelEnded.AddUObject(this, &ThisClass::Outcome);
+    auto* State=PC.GetWorld()->GetGameState<ARTPSBossGameState>();
+    State->OnDuelEnded.AddUObject(this, &ThisClass::Outcome);
+    State->OnPhaseChanged.AddUObject(this, &ThisClass::PhaseChanged);
 
     Resources();
     Status();
@@ -49,7 +51,7 @@ void URTPSBossHUDModel::Start(ARTPSBossPlayerController& PC, ARTPSHero& Player, 
     Loadout(true, PC.Actions.Potions);
     Publish(TEXT("Hotbar1"),true);
     Publish(TEXT("Hotbar2"),true);
-    Publish(TEXT("Objective"), true, TEXT("잿빛 기사를 쓰러뜨리세요"));
+    PhaseChanged(State->BossPhase);
     Publish(TEXT("CombatLog"), false);
     Publish(TEXT("Notification"), false);
     UpdateNumbers();
@@ -65,7 +67,10 @@ void URTPSBossHUDModel::Stop()
     {
         World->GetTimerManager().ClearTimer(Clock);
         if (auto* State = World->GetGameState<ARTPSBossGameState>())
+        {
             State->OnDuelEnded.RemoveAll(this);
+            State->OnPhaseChanged.RemoveAll(this);
+        }
     }
     for (bool bPlayer : {true, false})
     {
@@ -78,6 +83,12 @@ void URTPSBossHUDModel::Stop()
         ASC->OnHealthDamage.RemoveAll(this);
     }
     Changed.Clear();
+}
+
+void URTPSBossHUDModel::PhaseChanged(int32 Phase)
+{
+    if (!bEnded) Publish(TEXT("Objective"),true,Phase==2 ? TEXT("2페이즈  ·  화염 대검") :
+        TEXT("잿빛 기사를 쓰러뜨리세요"),Phase);
 }
 
 void URTPSBossHUDModel::Publish(FName Id, bool bShow, FString Text, float Value, float Maximum)

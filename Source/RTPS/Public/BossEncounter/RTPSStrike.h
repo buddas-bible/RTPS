@@ -6,7 +6,8 @@
 UENUM(BlueprintType)
 enum class ERTPSStrike : uint8
 {
-    Light, ReturnCut, Finisher, Heavy, Charged, Spin, Cleave, Smash
+    Light, ReturnCut, Finisher, Heavy, Charged, Spin, Cleave, Smash,
+    Shoulder, Thrust, KnightSpin, LeapSlam, FlameCleave, FlameSmash, DragRush
 };
 
 UENUM(BlueprintType)
@@ -46,8 +47,20 @@ namespace RTPSStrike
         case E::Spin:      return {.30f,1.0f, 39,35,30, 125,false,true};
         case E::Cleave:    return {.55f,.95f, 40,45,15, 154,false,true};
         case E::Smash:     return {.55f,.95f, 40,60,15, 215,true, false};
+        case E::Shoulder:  return {0,.26f, 17,45,10, 100,false,true};
+        case E::Thrust:    return {0,.48f, 33,40,15, 125,false,true};
+        case E::KnightSpin:return {.30f,1.0f, 34,45,20, 165,false,true};
+        case E::LeapSlam:  return {.55f,.95f, 48,75,20, 245,true, false};
+        case E::FlameCleave:return {.55f,.95f, 47,50,15, 185,false,true};
+        case E::FlameSmash:return {.55f,.95f, 49,70,15, 245,true, false};
+        case E::DragRush:  return {0,.78f, 43,55,20, 195,false,false};
         default: checkNoEntry(); return {};
         }
+    }
+
+    inline bool Flame(ERTPSStrike Type)
+    {
+        return Type==ERTPSStrike::FlameCleave || Type==ERTPSStrike::FlameSmash || Type==ERTPSStrike::DragRush;
     }
 
     inline bool CanChain(ERTPSStrike Current, float Time)

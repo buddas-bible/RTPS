@@ -98,14 +98,18 @@ void URTPSBladeComponent::AdvanceChain()
 
 bool URTPSBladeComponent::StartSwing(ERTPSStrike Type)
 {
-    if (!bEquipped || bAttacking || bHeavy != (Type == ERTPSStrike::Cleave || Type == ERTPSStrike::Smash)) return false;
+    using E = ERTPSStrike;
+    if (!bEquipped || bAttacking || bHeavy != (Type>=E::Cleave)) return false;
     const auto Spec = RTPSStrike::Get(Type);
-    Swing = (Type == ERTPSStrike::Light || Type == ERTPSStrike::Cleave)
-        ? PrimaryClip : Moves.FindRef(Type == ERTPSStrike::Charged ? ERTPSStrike::Heavy : Type);
+    E Clip = Type;
+    if (Type==E::KnightSpin) Clip=E::Spin;
+    if (Type==E::FlameSmash || Type==E::LeapSlam) Clip=E::Smash;
+    if (Type==E::Charged) Clip=E::Heavy;
+    Swing = (Clip==E::Light || Clip==E::Cleave || Clip==E::FlameCleave) ? PrimaryClip : Moves.FindRef(Clip);
     auto* Owner = CastChecked<ARTPSCombatCharacter>(GetOwner());
     auto* State = GetWorld()->GetGameState<ARTPSBossGameState>();
     auto* Anim = Owner->GetMesh()->GetAnimInstance();
-    if (!Swing || !Anim || !State || !State->bEncounterReady || State->bLayoutEditing || Owner->Combat->IsGuarding() ||
+    if (!Swing || !Anim || !State || !State->bEncounterReady || State->bLayoutEditing || State->bTransitioning || Owner->Combat->IsGuarding() ||
         Owner->Attributes->GetStamina() < Spec.Cost ||
         State->Result != ERTPSDuelResult::Fighting || !Owner->GetCharacterMovement()->IsMovingOnGround() ||
         !Owner->Combat->CanAct()) return false;
@@ -120,6 +124,7 @@ bool URTPSBladeComponent::StartSwing(ERTPSStrike Type)
         return false;
     }
     Strike = Type;
+    bParryable = Spec.bParryable;
     bCounter = Strike == ERTPSStrike::Light && Owner->Combat->ConsumeCounter();
     bQueuedLight = false;
     PressureCount = 0;
@@ -141,6 +146,54 @@ bool URTPSBladeComponent::StartSwing(ERTPSStrike Type)
     return true;
 }
 
+// The moving attacks sweep the actual hand-mounted blade between successive
+// movement samples. Stationary montages retain their teleport rejection guard.
+bool URTPSBladeComponent::BeginRush(ERTPSStrike Type, const FVector& Direction)
+{
+    auto* Owner=CastChecked<ARTPSAshKnight>(GetOwner());
+    auto* State=GetWorld()->GetGameState<ARTPSBossGameState>();
+    if (!State || State->bTransitioning || bAttacking || !Owner->Combat->SpendStamina(RTPSStrike::Get(Type).Cost)) return false;
+    Strike=Type;
+    AttackId=++State->LastAttackId;
+    bCounter=bInterrupted=false;
+    bRushing=bAttacking=true;
+    HitTargets.Reset();
+    Samples=Contacts=DamageEvents=PressureCount=GrassRoots=GrassPieces=0;
+    LastPosition=0;
+    GripRotation=GetRelativeRotation().Quaternion();
+    if (Type!=ERTPSStrike::Shoulder)
+    {
+        SetWorldRotation((Type==ERTPSStrike::Thrust ? Direction : -Direction-FVector::UpVector*1.3).Rotation());
+        PreviousEdge=GetComponentTransform();
+    }
+    StartPose=Owner->GetActorTransform();
+    return true;
+}
+
+void URTPSBladeComponent::SampleRush(const FVector& Direction)
+{
+    if (!bRushing || Strike==ERTPSStrike::Shoulder) return;
+    FRotator Aim=Direction.Rotation();
+    if (Strike==ERTPSStrike::DragRush)
+    {
+        const float Pull=FMath::SmoothStep(.50f,.78f,LastPosition);
+        Aim.Yaw+=180.f*(1-Pull);
+        Aim.Pitch=-52.f*(1-Pull);
+    }
+    SetWorldRotation(Aim);
+    if (FVector::DistSquared(GetComponentLocation(),PreviousEdge.GetLocation())>FMath::Square(110.f)) { Interrupt(); return; }
+    TArray<FRTPSBladePath> Paths;
+    ++Samples;
+    Trace(PreviousEdge,GetComponentTransform(),Paths);
+    PreviousEdge=GetComponentTransform();
+    Resolve(Paths);
+}
+
+void URTPSBladeComponent::EndRush()
+{
+    if (bRushing) Finish(false);
+}
+
 void URTPSBladeComponent::BlendOut(UAnimMontage* Clip, bool bWasInterrupted)
 {
     // Montage_IsPlaying also returns false on a natural blend. Use the engine's reason.
@@ -156,6 +209,8 @@ void URTPSBladeComponent::Interrupt()
 
 void URTPSBladeComponent::Finish(bool bCancel)
 {
+    if (bRushing) SetRelativeRotation(GripRotation);
+    bRushing=false;
     bAttacking = false;
     bQueuedLight = false;
     bInterrupted = bCancel;

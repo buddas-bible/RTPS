@@ -73,7 +73,7 @@ public:
     void SetGuard(bool bActive);
     void BeginDodge();
     bool ConsumeCounter();
-    bool ReceiveStrike(ARTPSCombatCharacter& Source, ERTPSStrike Type, int32 AttackId, bool bCounter);
+    bool ReceiveStrike(ARTPSCombatCharacter& Source, ERTPSStrike Type, int32 AttackId, bool bCounter, bool bParryable);
 
     UFUNCTION(BlueprintPure, Category="Combat")
     bool IsGuarding() const;

@@ -1,4 +1,5 @@
 #include "BossEncounter/RTPSBossEncounter.h"
+#include "BossEncounter/RTPSKnightPatterns.h"
 #include "BossEncounter/RTPSBladeComponent.h"
 #include "BossEncounter/RTPSCombatSystem.h"
 #include "Game/RTPSRuntimeTest.h"
@@ -28,7 +29,12 @@ void ARTPSDuelHUD::DrawHUD()
 
 void ARTPSBossGameMode::QueueStrike(ARTPSCombatCharacter* Source, ARTPSCombatCharacter* Target, int32 AttackId)
 {
-    Strikes.Add({Source, Target, AttackId, Source->Blade->Strike, Source->Blade->bCounter});
+    Strikes.Add({Source, Target, AttackId, Source->Blade->Strike, Source->Blade->bCounter, Source->Blade->bParryable});
+}
+
+void ARTPSBossGameMode::CancelKnightStrikes()
+{
+    Strikes.RemoveAll([](const FStrike& Hit) { return Cast<ARTPSAshKnight>(Hit.Source.Get())!=nullptr; });
 }
 
 void ARTPSBossGameMode::Tick(float DeltaSeconds)
@@ -40,16 +46,20 @@ void ARTPSBossGameMode::Tick(float DeltaSeconds)
     auto* Knight = State->AshKnight.Get();
     if (!IsValid(Hero) || !IsValid(Knight)) return;
 
-    // Both blades finish sampling before damage. A lethal trade must not depend on tick order.
+    // Reject stale hits before the batch, but retain simultaneous lethal trades inside the batch.
+    if (Hero->Combat->IsDead() || Knight->Combat->IsDead() || State->bTransitioning) Strikes.Reset();
+    else if (Knight->Combat->IsStaggered()) CancelKnightStrikes();
     for (const FStrike& Strike : Strikes)
     {
         auto* Victim = Strike.Target.Get();
         auto* Source = Strike.Source.Get();
         if (!Source || !Victim) continue;
         State->bInCombat = true;
-        if (Victim->Combat->ReceiveStrike(*Source, Strike.Type, Strike.AttackId, Strike.bCounter))
+        if (Victim->Combat->ReceiveStrike(*Source, Strike.Type, Strike.AttackId, Strike.bCounter, Strike.bParryable))
         {
             ++Source->Blade->DamageEvents;
+            if (Strike.Type==ERTPSStrike::Shoulder && !Victim->Combat->IsDead())
+                Victim->LaunchCharacter(Source->GetActorForwardVector()*440+FVector(0,0,135),true,true);
         }
     }
     Strikes.Reset();
@@ -59,6 +69,7 @@ void ARTPSBossGameMode::Tick(float DeltaSeconds)
         const bool Lost = Hero->Combat->IsDead();
         State->Result = Lost ? ERTPSDuelResult::Defeat : ERTPSDuelResult::Victory;
         State->bInCombat = false;
+        Knight->Patterns->Stop(Lost ? TEXT("player_dead") : TEXT("knight_dead"));
         ++State->Decisions;
         State->OnDuelEnded.Broadcast(!Lost);
         Hero->InterruptActions();
@@ -68,27 +79,7 @@ void ARTPSBossGameMode::Tick(float DeltaSeconds)
         return;
     }
 
-    // The knight holds the meadow until challenged. Face the attacker once at windup.
-    const double Now = GetWorld()->GetTimeSeconds();
-    if (Hero->Blade->AttackId != LastHeroSwing)
-    {
-        LastHeroSwing = Hero->Blade->AttackId;
-        if (CounterAt == 0 && Knight->GetSquaredDistanceTo(Hero) <= FMath::Square(255.f))
-        {
-            State->bInCombat = true;
-            CounterAt = Now + 0.55;
-        }
-    }
-    if (CounterAt > 0 && Now >= CounterAt && !Knight->Blade->bAttacking &&
-        Knight->GetSquaredDistanceTo(Hero) <= FMath::Square(255.f) && Knight->Combat->CanAct())
-    {
-        Knight->SetActorRotation((Hero->GetActorLocation() - Knight->GetActorLocation()).GetSafeNormal2D().Rotation());
-        if (Knight->Attack(bNextSmash))
-        {
-            CounterAt = Now + 2.25;
-            bNextSmash = !bNextSmash;
-        }
-    }
+    Knight->Patterns->Advance(DeltaSeconds);
 }
 
 bool ARTPSAshKnight::Attack(bool bSmash)

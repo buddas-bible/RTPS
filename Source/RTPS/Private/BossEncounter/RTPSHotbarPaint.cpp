@@ -15,10 +15,10 @@ int32 URTPSBossHUDRoot::PaintBars(const FGeometry& Geo, FSlateWindowElementList&
     const auto* PC = Cast<ARTPSBossPlayerController>(GetOwningPlayer());
     if (!PC || !Model || View.X<=0 || !Parts.Contains(TEXT("Hotbar2"))) return Layer;
     const auto& B = (bEditing ? Draft : Applied).Hotbar;
-    const auto Ink = FLinearColor(.008f,.018f,.024f,.92f);
-    const auto Gold = FLinearColor(.99f,.73f,.34f);
+    const auto BarInk = FLinearColor(.008f,.018f,.024f,.92f);
+    const auto BarGold = FLinearColor(.99f,.73f,.34f);
     const auto Aqua = FLinearColor(.44f,.86f,.75f);
-    const auto Coral = FLinearColor(1,.32f,.19f);
+    const auto BarCoral = FLinearColor(1,.32f,.19f);
     const auto White = FLinearColor(.98f,.94f,.82f);
     const auto Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
     float Alpha = 1;
@@ -47,10 +47,10 @@ int32 URTPSBossHUDRoot::PaintBars(const FGeometry& Geo, FSlateWindowElementList&
         Alpha=Part.Panel->GetRenderOpacity();
         if (bEditing)
         {
-            Fill({Bounds.Min,{Bounds.Max.X,Bounds.Min.Y+19*S}},Ink,1);
+            Fill({Bounds.Min,{Bounds.Max.X,Bounds.Min.Y+19*S}},BarInk,1);
             Text(Part.Size.X<100 ? FString::FromInt(Row+1) :
                 FString::Printf(TEXT("단축바 %d  ·  여기를 드래그하여 이동"),Row+1),
-                {Bounds.GetCenter().X,Bounds.Min.Y+9*S},10*S,Gold,2);
+                {Bounds.GetCenter().X,Bounds.Min.Y+9*S},10*S,BarGold,2);
         }
         for (int32 I=Row*Bar::Width; I<(Row+1)*Bar::Width; ++I)
         {
@@ -61,11 +61,11 @@ int32 URTPSBossHUDRoot::PaintBars(const FGeometry& Geo, FSlateWindowElementList&
                 I==LastSlot && Now<MessageUntil;
             const auto Result=bEditing ? Reject::None : PC->Actions.Check(*PC,A);
             const bool Low=Result==Reject::Stamina || Result==Reject::Weapon || Result==Reject::Depleted;
-            const auto Accent=Active ? Gold : Low ? Coral : A==Act::Potion ? Aqua : White;
-            Fill(Box,Active ? FLinearColor(.12f,.085f,.04f,.96f) : Ink,1);
+            const auto Accent=Active ? BarGold : Low ? BarCoral : A==Act::Potion ? Aqua : White;
+            Fill(Box,Active ? FLinearColor(.12f,.085f,.04f,.96f) : BarInk,1);
             Fill({Box.Min,{Box.Max.X,Box.Min.Y+2*S}},A==Act::Empty ? FLinearColor(.12f,.16f,.18f) : Accent,2);
             auto Key=B.Keys[I].Caption();
-            Text(Key,C-FVector2D(0,14*S), (Key.Len()>5 ? 8 : 10)*S,Active ? Gold : Aqua,3);
+            Text(Key,C-FVector2D(0,14*S), (Key.Len()>5 ? 8 : 10)*S,Active ? BarGold : Aqua,3);
             FString Name=Bar::Caption(A);
             if (A==Act::Potion) Name+=FString::Printf(TEXT(" %d"),PC->Actions.Potions);
             if (A==Act::Sword) Name=TEXT("장착/해제");
@@ -79,29 +79,29 @@ int32 URTPSBossHUDRoot::PaintBars(const FGeometry& Geo, FSlateWindowElementList&
     Alpha=1;
     if (bEditing && !Buttons.IsEmpty())
     {
-        Fill(ToolBox(-1),Ink,4);
+        Fill(ToolBox(-1),BarInk,4);
         const TCHAR* Commands[]={B.bLocked ? TEXT("잠금 해제") : TEXT("잠금"),TEXT("단축바 초기화"),TEXT("모두 비우기"),TEXT("여기에 제거")};
         for (int32 I=0; I<=10; ++I)
         {
             const auto Box=ToolBox(I);
             Fill(Box,I==10 ? FLinearColor(.20f,.045f,.03f) : FLinearColor(.032f,.066f,.09f),5);
-            Text(I<7 ? Bar::Caption(Act(I+1)) : Commands[I-7],Box.GetCenter(),11,I<7 ? White : Gold,6);
+            Text(I<7 ? Bar::Caption(Act(I+1)) : Commands[I-7],Box.GetCenter(),11,I<7 ? White : BarGold,6);
         }
         Text(TEXT("집중참  ·  락온 + 회전 베기"),ToolBox(12).GetCenter(),11,Aqua,6);
         Text(BarHint.IsEmpty() ? TEXT("위 기술을 칸에 드래그   ·   우클릭 키 설정   ·   C Ctrl     S Shift     A Alt") : BarHint,
-            ToolBox(-1).GetCenter()+FVector2D(0,40),11,Gold,6);
+            ToolBox(-1).GetCenter()+FVector2D(0,40),11,BarGold,6);
         if (DragAction!=Act::Empty)
         {
-            Fill({DragPoint-FVector2D(40,16),DragPoint+FVector2D(40,16)},Ink,7);
-            Text(Bar::Caption(DragAction),DragPoint,12,Gold,8);
+            Fill({DragPoint-FVector2D(40,16),DragPoint+FVector2D(40,16)},BarInk,7);
+            Text(Bar::Caption(DragAction),DragPoint,12,BarGold,8);
         }
     }
     else if (bClickMode || (Now<MessageUntil && PC->Actions.Last!=Reject::None))
     {
         const auto Pos = FVector2D(View.X*.5,Safe.Min.Y+44);
-        Fill({Pos-FVector2D(156,18),Pos+FVector2D(156,18)},Ink,4);
+        Fill({Pos-FVector2D(156,18),Pos+FVector2D(156,18)},BarInk,4);
         Text(Now<MessageUntil && PC->Actions.Last!=Reject::None ? Bar::Reason(PC->Actions.Last) :
-            TEXT("단축바 클릭   ·   Tab 전투 복귀"),Pos,13,Gold,5);
+            TEXT("단축바 클릭   ·   Tab 전투 복귀"),Pos,13,BarGold,5);
     }
     return Layer+8;
 }

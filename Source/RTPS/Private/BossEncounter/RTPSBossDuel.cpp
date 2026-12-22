@@ -58,6 +58,7 @@ void ARTPSBossGameMode::Tick(float DeltaSeconds)
         const bool Lost = Hero->Combat->IsDead();
         State->Result = Lost ? ERTPSDuelResult::Defeat : ERTPSDuelResult::Victory;
         ++State->Decisions;
+        State->OnDuelEnded.Broadcast(!Lost);
         Hero->InterruptActions();
         Knight->InterruptActions();
         RTPSRuntimeTest::Emit(TEXT("duel_end"), {{TEXT("attempt_id"), State->AttemptId.ToString()},

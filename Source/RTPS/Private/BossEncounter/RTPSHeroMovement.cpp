@@ -288,7 +288,9 @@ void ARTPSBossPlayerController::ToggleLock()
 {
     const auto* State = GetWorld()->GetGameState<ARTPSBossGameState>();
     ARTPSAshKnight* Candidate = State ? State->AshKnight.Get() : nullptr;
-    LockTarget = !LockTarget.IsValid() && InRange(Candidate) ? Candidate : nullptr;
+    const bool WasLocked = LockTarget.IsValid();
+    LockTarget = !WasLocked && InRange(Candidate) ? Candidate : nullptr;
+    if (WasLocked != LockTarget.IsValid()) OnLockChanged.Broadcast(LockTarget.IsValid());
 }
 
 void ARTPSBossPlayerController::UpdateRotation(float DeltaTime)
@@ -301,6 +303,10 @@ void ARTPSBossPlayerController::UpdateRotation(float DeltaTime)
         SetControlRotation(FMath::RInterpTo(GetControlRotation(), Aim, DeltaTime, 14.f));
         RotationInput = FRotator::ZeroRotator;
     }
-    else LockTarget.Reset();
+    else if (!LockTarget.IsExplicitlyNull())
+    {
+        LockTarget.Reset();
+        OnLockChanged.Broadcast(false);
+    }
     Super::UpdateRotation(DeltaTime);
 }

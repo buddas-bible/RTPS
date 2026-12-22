@@ -132,7 +132,24 @@ class RTPS_API ARTPSBossPlayerController : public APlayerController
 {
     GENERATED_BODY()
 public:
+    ARTPSBossPlayerController();
+    virtual void SetupInputComponent() override;
+    virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     virtual void UpdateRotation(float DeltaTime) override;
+
+    void InitializeMeadowHUD(ARTPSHero& Hero, ARTPSAshKnight& Knight);
+    UFUNCTION(BlueprintCallable, Category="MeadowHUD")
+    void RebuildMeadowHUD();
+    UFUNCTION(BlueprintCallable, Category="MeadowHUD")
+    void ToggleMeadowHUD();
+    UFUNCTION(BlueprintCallable, Category="MeadowHUD")
+    void CaptureMeadowHUD(FName Step);
+
+    UPROPERTY(Transient, BlueprintReadOnly, Category="MeadowHUD")
+    TObjectPtr<class URTPSBossHUDRoot> MeadowHUD;
+
+    DECLARE_MULTICAST_DELEGATE_OneParam(FLockChanged, bool);
+    FLockChanged OnLockChanged;
     void ToggleLock();
 
     UPROPERTY(BlueprintReadOnly, Category="Targeting")
@@ -142,6 +159,9 @@ public:
     float LockRange = 2500.f;
 
 private:
+    int32 HUDSequence = 0;
+    UPROPERTY() TSoftClassPtr<class URTPSBossHUDRoot> MeadowHUDClass;
+    UPROPERTY(Transient) TObjectPtr<class URTPSBossHUDModel> HUDModel;
     bool InRange(const ARTPSAshKnight* Target) const;
 };
 
@@ -155,6 +175,8 @@ class RTPS_API ARTPSBossGameState : public AGameStateBase
 public:
     UPROPERTY(BlueprintReadOnly, Category="Encounter")
     bool bEncounterReady = false;
+    DECLARE_MULTICAST_DELEGATE_OneParam(FDuelEnded, bool);
+    FDuelEnded OnDuelEnded;
     UPROPERTY(BlueprintReadOnly, Category="Encounter") ERTPSDuelResult Result = ERTPSDuelResult::Fighting;
     UPROPERTY(BlueprintReadOnly, Category="Encounter") int32 Decisions = 0;
     UPROPERTY(BlueprintReadOnly, Category="Encounter") FGuid AttemptId;
@@ -170,6 +192,7 @@ class RTPS_API ARTPSDuelHUD : public AHUD
     GENERATED_BODY()
 public:
     virtual void DrawHUD() override;
+    virtual void ShowHUD() override;
 };
 
 UCLASS()

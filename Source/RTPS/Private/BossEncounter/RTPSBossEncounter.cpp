@@ -224,6 +224,7 @@ void ARTPSBossGameMode::PrepareEncounter()
     State->AttemptId = FGuid::NewGuid();
     State->AshKnight = Knight;
     State->bEncounterReady = true;
+    PC->InitializeMeadowHUD(*Hero, *Knight);
     UE_LOG(LogTemp, Display, TEXT("[BossMeadow] Ready in %s"), *World->GetMapName());
 #if UE_BUILD_DEVELOPMENT
     if (!RTPSRuntimeTest::Directory().IsEmpty()) RecordMeadowStart(*Hero, *Knight);

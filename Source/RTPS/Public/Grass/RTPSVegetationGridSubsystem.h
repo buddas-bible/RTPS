@@ -126,6 +126,8 @@ public:
 public:
 #pragma region Cell Query
 
+    FVector GetFireWind() const;
+
     UFUNCTION( BlueprintCallable, Category = "Vegetation" )
     FRTPSVegetationCell GetCellAtLocation( FVector WorldLocation );
 
@@ -358,7 +360,6 @@ private:
 #pragma region Environment
 
     float GetDefaultGrassMoisture() const;
-    FVector GetFireWind() const;
 
 #pragma endregion
 

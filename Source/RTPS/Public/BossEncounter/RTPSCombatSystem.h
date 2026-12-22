@@ -35,6 +35,9 @@ class RTPS_API URTPSCombatSystem : public UAbilitySystemComponent
 {
     GENERATED_BODY()
 public:
+    DECLARE_MULTICAST_DELEGATE_OneParam(FHealthDamage, float);
+    FHealthDamage OnHealthDamage;
+
     void InitializeCombat(ARTPSCombatCharacter* Character);
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 

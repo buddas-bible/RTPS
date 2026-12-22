@@ -1,0 +1,106 @@
+#include "BossEncounter/RTPSBossEncounter.h"
+
+#include "BossEncounter/RTPSBossHUD.h"
+#include "Components/InputComponent.h"
+#include "Dom/JsonObject.h"
+#include "Engine/World.h"
+#include "Game/RTPSRuntimeTest.h"
+#include "Serialization/JsonSerializer.h"
+
+ARTPSBossPlayerController::ARTPSBossPlayerController()
+{
+    MeadowHUDClass = TSoftClassPtr<URTPSBossHUDRoot>(FSoftObjectPath(
+        TEXT("/Game/BossEncounter/UI/WBP_BossHUDRoot.WBP_BossHUDRoot_C")));
+}
+
+void ARTPSBossPlayerController::SetupInputComponent()
+{
+    Super::SetupInputComponent();
+    InputComponent->BindKey(EKeys::H, IE_Pressed, this, &ThisClass::ToggleMeadowHUD);
+}
+
+void ARTPSBossPlayerController::InitializeMeadowHUD(ARTPSHero& Hero, ARTPSAshKnight& Knight)
+{
+    if (!IsLocalController() || HUDModel) return;
+    HUDModel = NewObject<URTPSBossHUDModel>(this);
+    HUDModel->Start(*this, Hero, Knight);
+    RebuildMeadowHUD();
+    CaptureMeadowHUD(TEXT("initial"));
+}
+
+void ARTPSBossPlayerController::RebuildMeadowHUD()
+{
+    if (!IsLocalController() || !HUDModel) return;
+    const auto Class = MeadowHUDClass.LoadSynchronous();
+    if (!Class)
+    {
+        UE_LOG(LogTemp, Error, TEXT("[BossMeadow] Cannot load WBP_BossHUDRoot"));
+        return;
+    }
+    if (MeadowHUD)
+    {
+        MeadowHUD->Bind(nullptr);
+        MeadowHUD->RemoveFromParent();
+    }
+    MeadowHUD = CreateWidget<URTPSBossHUDRoot>(this, Class);
+    if (!MeadowHUD) return;
+    MeadowHUD->AddToPlayerScreen();
+    MeadowHUD->Bind(HUDModel);
+    MeadowHUD->SetVisibility(GetHUD() && !GetHUD()->bShowHUD ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+}
+
+void ARTPSBossPlayerController::ToggleMeadowHUD()
+{
+    if (auto* HUD = GetHUD()) HUD->ShowHUD();
+}
+
+void ARTPSDuelHUD::ShowHUD()
+{
+    Super::ShowHUD();
+    auto* PC = Cast<ARTPSBossPlayerController>(GetOwningPlayerController());
+    if (PC && PC->MeadowHUD)
+        PC->MeadowHUD->SetVisibility(bShowHUD ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+}
+
+void ARTPSBossPlayerController::EndPlay(const EEndPlayReason::Type Reason)
+{
+    if (MeadowHUD)
+    {
+        MeadowHUD->Bind(nullptr);
+        MeadowHUD->RemoveFromParent();
+        MeadowHUD = nullptr;
+    }
+    if (HUDModel)
+    {
+        HUDModel->Stop();
+        HUDModel = nullptr;
+    }
+    Super::EndPlay(Reason);
+}
+
+void ARTPSBossPlayerController::CaptureMeadowHUD(FName Step)
+{
+    if (RTPSRuntimeTest::Directory().IsEmpty() || !MeadowHUD || !HUDModel) return;
+    const auto* State = GetWorld()->GetGameState<ARTPSBossGameState>();
+    if (!State) return;
+    const auto Elements = MakeShared<FJsonObject>();
+    for (const auto& Pair : HUDModel->Values)
+    {
+        const auto Reading = MeadowHUD->ReadElement(Pair.Key);
+        auto Row = MakeShared<FJsonObject>();
+        Row->SetNumberField(TEXT("value"), Reading.Value);
+        Row->SetNumberField(TEXT("maximum"), Reading.Maximum);
+        Row->SetNumberField(TEXT("fraction"), Reading.Fraction);
+        Row->SetBoolField(TEXT("visible"), Reading.bShown);
+        Row->SetStringField(TEXT("text"), Reading.Text);
+        Elements->SetObjectField(Pair.Key.ToString(), Row);
+    }
+    FString Data;
+    auto Writer = TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&Data);
+    FJsonSerializer::Serialize(Elements, Writer);
+    RTPSRuntimeTest::Emit(TEXT("hud_snapshot"), {
+        {TEXT("attempt_id"), State->AttemptId.ToString()}, {TEXT("step"), Step.ToString()},
+        {TEXT("seq"), LexToString(++HUDSequence)}, {TEXT("seconds"), LexToString(GetWorld()->GetTimeSeconds())},
+        {TEXT("enabled"), LexToString(MeadowHUD->IsVisible())}, {TEXT("logs"), LexToString(HUDModel->LogCount)},
+        {TEXT("elements"), Data}});
+}

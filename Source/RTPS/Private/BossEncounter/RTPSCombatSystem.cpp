@@ -190,6 +190,7 @@ bool URTPSCombatSystem::ApplyHit(ARTPSCombatCharacter* Source, ERTPSDamageKind K
     if (Loss == 0.f && (PoiseDamage == 0.f || OldPoise == 0.f)) return false;
     ApplyDelta(IsValid(Source) ? Source->Combat.Get() : this, -Loss, 0.f, 0.f, -PoiseDamage);
     if (Before == Stats->GetHealth() && OldPoise == Stats->GetPoise()) return false;
+    if (Before > Stats->GetHealth()) OnHealthDamage.Broadcast(Before - Stats->GetHealth());
     // A normal hit interrupts a committed hero action without inflicting a full poise break.
     // The knight has armor while swinging and is stopped by a parry or depleted poise.
     if (Before > Stats->GetHealth() && CanAct() && GetAvatarActor()->IsA<ARTPSHero>())

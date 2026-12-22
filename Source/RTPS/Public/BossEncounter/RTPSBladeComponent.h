@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "ProceduralMeshComponent.h"
+#include "BossEncounter/RTPSStrike.h"
 #include "RTPSBladeComponent.generated.h"
 
 class ARTPSCombatCharacter;
@@ -19,7 +20,18 @@ public:
     URTPSBladeComponent(const FObjectInitializer& ObjectInitializer);
     virtual void BeginPlay() override;
     void Equip(bool bGreatsword, UAnimSequence* Clip);
-    bool StartSwing();
+    bool StartSwing(ERTPSStrike Type);
+    bool RequestLight();
+    bool CanCancel() const;
+    void AdvanceChain();
+
+    UPROPERTY(BlueprintReadOnly, Category="Blade") ERTPSStrike Strike = ERTPSStrike::Light;
+    UPROPERTY(BlueprintReadOnly, Category="Blade") bool bQueuedLight = false;
+    UPROPERTY(BlueprintReadOnly, Category="Blade") bool bCounter = false;
+    UPROPERTY(BlueprintReadOnly, Category="Blade") float LastPosition = 0;
+    UPROPERTY(BlueprintReadOnly, Category="Blade") int32 PressureCount = 0;
+    UPROPERTY(BlueprintReadOnly, Category="Blade") FVector PressurePoint = FVector::ZeroVector;
+    UPROPERTY(BlueprintReadOnly, Category="Blade") FVector PressureDirection = FVector::ZeroVector;
     void Interrupt();
     virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* TickFunction) override;
 
@@ -42,7 +54,9 @@ private:
     TSet<TWeakObjectPtr<ARTPSCombatCharacter>> HitTargets;
     FTransform StartPose;
     FTransform PreviousEdge;
-    float LastPosition = 0;
+    UPROPERTY() TObjectPtr<UAnimSequence> PrimaryClip;
+    UPROPERTY() TMap<ERTPSStrike, TObjectPtr<UAnimSequence>> Moves;
+    void ApplyPressure(const FVector& From, const FVector& To);
     UPROPERTY() bool bHeavy = false;
     FTransform Sample(float Time) const;
     void BlendOut(UAnimMontage* Clip, bool bWasInterrupted);

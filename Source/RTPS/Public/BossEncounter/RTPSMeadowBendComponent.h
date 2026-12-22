@@ -15,6 +15,7 @@ public:
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* Tick) override;
     void Land(const FVector& Point);
+    void PushGrass(const FVector& Point, const FVector& Direction, float Radius, float Strength);
 
     UPROPERTY(Transient, BlueprintReadOnly, Category="Grass")
     TObjectPtr<class UTextureRenderTarget2D> Field;

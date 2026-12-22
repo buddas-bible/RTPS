@@ -28,7 +28,7 @@ void ARTPSDuelHUD::DrawHUD()
 
 void ARTPSBossGameMode::QueueStrike(ARTPSCombatCharacter* Source, ARTPSCombatCharacter* Target, int32 AttackId)
 {
-    Strikes.Add({Source, Target, AttackId});
+    Strikes.Add({Source, Target, AttackId, Source->Blade->Strike, Source->Blade->bCounter});
 }
 
 void ARTPSBossGameMode::Tick(float DeltaSeconds)
@@ -46,9 +46,7 @@ void ARTPSBossGameMode::Tick(float DeltaSeconds)
         auto* Victim = Strike.Target.Get();
         auto* Source = Strike.Source.Get();
         if (!Source || !Victim) continue;
-        const bool Heavy = Source == Knight;
-        if (Victim->Combat->ApplyHit(Source, ERTPSDamageKind::Weapon, Heavy ? 40.f : 34.f,
-            Heavy ? 45.f : 25.f, Strike.AttackId))
+        if (Victim->Combat->ReceiveStrike(*Source, Strike.Type, Strike.AttackId, Strike.bCounter))
         {
             ++Source->Blade->DamageEvents;
         }
@@ -60,8 +58,8 @@ void ARTPSBossGameMode::Tick(float DeltaSeconds)
         const bool Lost = Hero->Combat->IsDead();
         State->Result = Lost ? ERTPSDuelResult::Defeat : ERTPSDuelResult::Victory;
         ++State->Decisions;
-        Hero->Blade->Interrupt();
-        Knight->Blade->Interrupt();
+        Hero->InterruptActions();
+        Knight->InterruptActions();
         RTPSRuntimeTest::Emit(TEXT("duel_end"), {{TEXT("attempt_id"), State->AttemptId.ToString()},
             {TEXT("result"), Lost ? TEXT("defeat") : TEXT("victory")}});
         return;
@@ -78,8 +76,17 @@ void ARTPSBossGameMode::Tick(float DeltaSeconds)
         Knight->GetSquaredDistanceTo(Hero) <= FMath::Square(255.f) && Knight->Combat->CanAct())
     {
         Knight->SetActorRotation((Hero->GetActorLocation() - Knight->GetActorLocation()).GetSafeNormal2D().Rotation());
-        if (Knight->Blade->StartSwing()) CounterAt = Now + 2.25;
+        if (Knight->Attack(bNextSmash))
+        {
+            CounterAt = Now + 2.25;
+            bNextSmash = !bNextSmash;
+        }
     }
+}
+
+bool ARTPSAshKnight::Attack(bool bSmash)
+{
+    return Blade->StartSwing(bSmash ? ERTPSStrike::Smash : ERTPSStrike::Cleave);
 }
 
 void ARTPSBossGameMode::Retry()

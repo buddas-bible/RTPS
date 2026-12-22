@@ -1,6 +1,9 @@
 #include "BossEncounter/RTPSBossEncounter.h"
 
 #include "Animation/AnimSequence.h"
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
+#include "BossEncounter/RTPSCombatAttributes.h"
 #include "BossEncounter/RTPSCombatSystem.h"
 #include "BossEncounter/RTPSBladeComponent.h"
 #include "BossEncounter/RTPSCombatEffects.h"
@@ -30,6 +33,7 @@ void ARTPSHero::RefreshGameplayInput()
     {
         AppliedInput->AddMappingContext(GameplayContext, 0);
     }
+    StopStance();
     MoveAxis = FVector2D::ZeroVector;
     bRollRequested = false;
     bSprintHeld = false;
@@ -51,12 +55,18 @@ void ARTPSHero::SetupPlayerInputComponent(UInputComponent* Input)
     Enhanced->BindAction(LookAction, ETriggerEvent::Triggered, this, &ThisClass::Look);
     Enhanced->BindAction(SprintAction, ETriggerEvent::Started, this, &ThisClass::Sprint);
     Enhanced->BindAction(LockAction, ETriggerEvent::Started, this, &ThisClass::ToggleLock);
+    Enhanced->BindAction(HeavyAction, ETriggerEvent::Started, this, &ThisClass::BeginHeavy);
+    Enhanced->BindAction(HeavyAction, ETriggerEvent::Completed, this, &ThisClass::ReleaseHeavy);
+    Enhanced->BindAction(HeavyAction, ETriggerEvent::Canceled, this, &ThisClass::CancelHeavy);
+    Enhanced->BindAction(SpinAction, ETriggerEvent::Started, this, &ThisClass::Spin);
+    Enhanced->BindAction(GuardAction, ETriggerEvent::Started, this, &ThisClass::RaiseGuard);
     Enhanced->BindAction(AttackAction, ETriggerEvent::Started, this, &ThisClass::RequestAttack);
     Enhanced->BindAction(RetryAction, ETriggerEvent::Started, this, &ThisClass::Retry);
     Enhanced->BindAction(RollAction, ETriggerEvent::Started, this, &ThisClass::RequestRoll);
     Enhanced->BindAction(JumpAction, ETriggerEvent::Started, this, &ACharacter::Jump);
     for (auto Event : {ETriggerEvent::Completed, ETriggerEvent::Canceled})
     {
+        Enhanced->BindAction(GuardAction, Event, this, &ThisClass::LowerGuard);
         Enhanced->BindAction(MoveAction, Event, this, &ThisClass::Move);
         Enhanced->BindAction(SprintAction, Event, this, &ThisClass::Sprint);
         Enhanced->BindAction(JumpAction, Event, this, &ACharacter::StopJumping);
@@ -87,10 +97,76 @@ void ARTPSHero::ToggleLock()
     if (auto* PC = Cast<ARTPSBossPlayerController>(Controller)) PC->ToggleLock();
 }
 
+bool ARTPSHero::CanStartAction() const
+{
+    const auto* State = GetWorld()->GetGameState<ARTPSBossGameState>();
+    return State && State->bEncounterReady && State->Result == ERTPSDuelResult::Fighting &&
+        Combat->CanAct() && !bRolling && !bRollRequested && !bPressedJump &&
+        GetCharacterMovement()->IsMovingOnGround();
+}
+
 void ARTPSHero::RequestAttack()
 {
-    if (!bRolling && !bPressedJump && !bRollRequested && Blade->StartSwing())
+    if (CanStartAction() && !bCharging && !Combat->IsGuarding() && Blade->RequestLight())
         GetCharacterMovement()->StopMovementImmediately();
+}
+
+void ARTPSHero::Spin()
+{
+    if (CanStartAction() && !bCharging && !Combat->IsGuarding() && Blade->StartSwing(ERTPSStrike::Spin))
+        GetCharacterMovement()->StopMovementImmediately();
+}
+
+void ARTPSHero::HoldPose(UAnimSequence* Clip)
+{
+    GetCharacterMovement()->StopMovementImmediately();
+    if (Clip && GetMesh()->GetAnimInstance())
+        Stance = GetMesh()->GetAnimInstance()->PlaySlotAnimationAsDynamicMontage(Clip, TEXT("DefaultSlot"), .1f, .1f, 1, 1000);
+}
+
+void ARTPSHero::StopStance()
+{
+    bCharging = false;
+    Combat->SetGuard(false);
+    if (Stance && GetMesh()->GetAnimInstance())
+        GetMesh()->GetAnimInstance()->Montage_Stop(.08f, Stance);
+    Stance = nullptr;
+}
+
+void ARTPSHero::BeginHeavy()
+{
+    if (!CanStartAction() || Blade->bAttacking || bCharging || Combat->IsGuarding() ||
+        Attributes->GetStamina() < RTPSStrike::Get(ERTPSStrike::Heavy).Cost) return;
+    bCharging = true;
+    ChargeStart = GetWorld()->GetTimeSeconds();
+    HoldPose(ChargeClip);
+}
+
+void ARTPSHero::ReleaseHeavy()
+{
+    if (!bCharging) return;
+    const bool Full = GetWorld()->GetTimeSeconds() - ChargeStart >= RTPSStrike::ChargeTime;
+    StopStance();
+    if (CanStartAction()) Blade->StartSwing(Full ? ERTPSStrike::Charged : ERTPSStrike::Heavy);
+}
+
+void ARTPSHero::CancelHeavy()
+{
+    if (bCharging) StopStance();
+}
+
+void ARTPSHero::RaiseGuard()
+{
+    if (!CanStartAction() || !Blade->CanCancel() || Combat->IsGuarding() || Attributes->GetStamina() <= 0) return;
+    Blade->Interrupt();
+    CancelHeavy();
+    Combat->SetGuard(true);
+    HoldPose(GuardClip);
+}
+
+void ARTPSHero::LowerGuard()
+{
+    if (Combat->IsGuarding()) StopStance();
 }
 
 void ARTPSHero::Retry()
@@ -100,11 +176,14 @@ void ARTPSHero::Retry()
 
 void ARTPSHero::RequestRoll()
 {
-    if (Combat->CanAct() && !Blade->bAttacking && !bRolling && GetCharacterMovement()->IsMovingOnGround()) bRollRequested = true;
+    if (CanStartAction() && Blade->CanCancel()) bRollRequested = true;
 }
 
 void ARTPSHero::BeginRoll(const FVector& Direction)
 {
+    Blade->Interrupt();
+    StopStance();
+    Combat->BeginDodge();
     bRolling = true;
     StopJumping();
     auto* Movement = GetCharacterMovement();
@@ -138,6 +217,7 @@ void ARTPSHero::EndRoll()
 
 void ARTPSHero::InterruptActions()
 {
+    StopStance();
     bRollRequested = false;
     bSprintHeld = false;
     GetCharacterMovement()->MaxWalkSpeed = 330.f;
@@ -166,7 +246,8 @@ void ARTPSHero::Tick(float DeltaSeconds)
         Combat->TryActivateAbilityByClass(URTPSRollAbility::StaticClass());
     }
     bRollRequested = false;
-    if (bRolling || Blade->bAttacking) return;
+    Blade->AdvanceChain();
+    if (bRolling || Blade->bAttacking || Combat->IsGuarding() || bCharging) return;
 
     const bool bSprintInput = bSprintHeld && !Input.IsNearlyZero() && Movement->IsMovingOnGround();
     if (bSprintInput && Movement->Velocity.SizeSquared2D() > 1.f)
@@ -188,7 +269,7 @@ void ARTPSHero::Tick(float DeltaSeconds)
 
 bool ARTPSHero::CanJumpInternal_Implementation() const
 {
-    return Combat->CanAct() && !Blade->bAttacking && !bRolling && Super::CanJumpInternal_Implementation();
+    return Combat->CanAct() && !bCharging && !Combat->IsGuarding() && !Blade->bAttacking && !bRolling && Super::CanJumpInternal_Implementation();
 }
 
 void ARTPSHero::Landed(const FHitResult& Hit)

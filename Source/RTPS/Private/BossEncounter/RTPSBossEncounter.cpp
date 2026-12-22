@@ -44,6 +44,8 @@ ARTPSCombatCharacter::ARTPSCombatCharacter()
     GetMesh()->SetSkeletalMesh(Body.Object);
     GetMesh()->SetAnimInstanceClass(Idle.Class);
     GetMesh()->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+    static ConstructorHelpers::FObjectFinder<UAnimSequence> Recoil(TEXT("/Game/BossEncounter/Animations/A_Recoil"));
+    RecoilClip = Recoil.Object;
     Blade = CreateDefaultSubobject<URTPSBladeComponent>(TEXT("Blade"));
     Blade->SetupAttachment(GetMesh(), TEXT("hand_r"));
 }
@@ -65,6 +67,15 @@ void ARTPSCombatCharacter::InterruptActions()
     StopJumping();
     ConsumeMovementInputVector();
     GetCharacterMovement()->StopMovementImmediately();
+    if (RecoilClip && !Combat->IsDead() && (Combat->IsStaggered() || Combat->IsGuardBroken()))
+    {
+        if (auto* Anim = GetMesh()->GetAnimInstance())
+        {
+            const float Duration = Combat->IsGuardBroken() ? RTPSStrike::BreakDuration : Combat->StaggerDuration;
+            Anim->PlaySlotAnimationAsDynamicMontage(RecoilClip, TEXT("DefaultSlot"), .06f, .14f,
+                RecoilClip->GetPlayLength() / Duration);
+        }
+    }
 }
 
 float ARTPSCombatCharacter::TakeDamage(float DamageAmount, const FDamageEvent& DamageEvent,
@@ -94,6 +105,16 @@ ARTPSHero::ARTPSHero()
     static ConstructorHelpers::FObjectFinder<UInputAction> RetryAsset(TEXT("/Game/BossEncounter/Input/IA_BossRetry"));
     static ConstructorHelpers::FObjectFinder<UAnimSequence> Slash(TEXT("/Game/BossEncounter/Animations/A_HeroSlash"));
     Blade->Equip(false, Slash.Object);
+    static ConstructorHelpers::FObjectFinder<UInputAction> HeavyAsset(TEXT("/Game/BossEncounter/Input/IA_BossHeavy"));
+    static ConstructorHelpers::FObjectFinder<UInputAction> SpinAsset(TEXT("/Game/BossEncounter/Input/IA_BossSpin"));
+    static ConstructorHelpers::FObjectFinder<UInputAction> GuardAsset(TEXT("/Game/BossEncounter/Input/IA_BossGuard"));
+    static ConstructorHelpers::FObjectFinder<UAnimSequence> GuardPose(TEXT("/Game/BossEncounter/Animations/A_HeroGuard"));
+    static ConstructorHelpers::FObjectFinder<UAnimSequence> ChargePose(TEXT("/Game/BossEncounter/Animations/A_HeroCharge"));
+    GuardClip = GuardPose.Object;
+    ChargeClip = ChargePose.Object;
+    GuardAction = GuardAsset.Object;
+    SpinAction = SpinAsset.Object;
+    HeavyAction = HeavyAsset.Object;
     AttackAction = AttackAsset.Object;
     RetryAction = RetryAsset.Object;
     GameplayContext = Context.Object;

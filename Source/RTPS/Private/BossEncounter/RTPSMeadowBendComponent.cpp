@@ -47,6 +47,15 @@ void URTPSMeadowBendComponent::EndPlay(const EEndPlayReason::Type Reason)
     Super::EndPlay(Reason);
 }
 
+void URTPSMeadowBendComponent::PushGrass(const FVector& Point, const FVector& Direction, float Radius, float Strength)
+{
+    // A zero direction produces an outward impulse, as on landing. Weapon traces
+    // never move the walking trail origin, even when the knight is the source.
+    if (Field && Radius > 0)
+        Trail.Add(FContact{FVector2D(Point), FVector2D(Direction).GetSafeNormal(),
+            GetWorld()->GetTimeSeconds(), Radius, FMath::Clamp(Strength, 0.f, 1.f)});
+}
+
 void URTPSMeadowBendComponent::Land(const FVector& Point)
 {
     Previous = FVector2D(Point);

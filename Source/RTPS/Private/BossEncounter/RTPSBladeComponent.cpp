@@ -6,6 +6,8 @@
 #include "Animation/Skeleton.h"
 #include "BossEncounter/RTPSBossEncounter.h"
 #include "BossEncounter/RTPSCombatSystem.h"
+#include "BossEncounter/RTPSCombatAttributes.h"
+#include "BossEncounter/RTPSMeadowBendComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
@@ -30,12 +32,23 @@ URTPSBladeComponent::URTPSBladeComponent(const FObjectInitializer& ObjectInitial
     Pieces = FX.Object;
     static ConstructorHelpers::FObjectFinder<UMaterialInterface> Steel(TEXT("/Game/BossEncounter/Materials/M_Blade"));
     SetMaterial(0, Steel.Object);
+    using E = ERTPSStrike;
+    const auto AddClip = [this](E Key, const TCHAR* Path)
+    {
+        ConstructorHelpers::FObjectFinder<UAnimSequence> Asset(Path);
+        Moves.Add(Key, Asset.Object);
+    };
+    AddClip(E::ReturnCut, TEXT("/Game/BossEncounter/Animations/A_HeroReturn"));
+    AddClip(E::Finisher, TEXT("/Game/BossEncounter/Animations/A_HeroFinish"));
+    AddClip(E::Heavy, TEXT("/Game/BossEncounter/Animations/A_HeroHeavy"));
+    AddClip(E::Spin, TEXT("/Game/BossEncounter/Animations/A_HeroSpin"));
+    AddClip(E::Smash, TEXT("/Game/BossEncounter/Animations/A_KnightSmash"));
 }
 
 void URTPSBladeComponent::Equip(bool bGreatsword, UAnimSequence* Clip)
 {
     bHeavy = bGreatsword;
-    Swing = Clip;
+    PrimaryClip = Clip;
 }
 
 void URTPSBladeComponent::BeginPlay()
@@ -51,22 +64,58 @@ void URTPSBladeComponent::BeginPlay()
     AddTickPrerequisiteComponent(GetAttachParent());
 }
 
-bool URTPSBladeComponent::StartSwing()
+bool URTPSBladeComponent::CanCancel() const
 {
+    return !bAttacking || RTPSStrike::CanCancel(Strike, LastPosition);
+}
+
+bool URTPSBladeComponent::RequestLight()
+{
+    if (!bAttacking) return StartSwing(ERTPSStrike::Light);
+    if (bQueuedLight || !RTPSStrike::CanChain(Strike, LastPosition)) return false;
+    bQueuedLight = true;
+    return true;
+}
+
+void URTPSBladeComponent::AdvanceChain()
+{
+    if (!bAttacking || !bQueuedLight || !CanCancel()) return;
+    const auto Next = Strike == ERTPSStrike::Light ? ERTPSStrike::ReturnCut : ERTPSStrike::Finisher;
+    bQueuedLight = false;
+    if (CastChecked<ARTPSCombatCharacter>(GetOwner())->Attributes->GetStamina() < RTPSStrike::Get(Next).Cost)
+        return;
+    Finish(false);
+    StartSwing(Next);
+}
+
+bool URTPSBladeComponent::StartSwing(ERTPSStrike Type)
+{
+    if (bAttacking || bHeavy != (Type == ERTPSStrike::Cleave || Type == ERTPSStrike::Smash)) return false;
+    const auto Spec = RTPSStrike::Get(Type);
+    Swing = (Type == ERTPSStrike::Light || Type == ERTPSStrike::Cleave)
+        ? PrimaryClip : Moves.FindRef(Type == ERTPSStrike::Charged ? ERTPSStrike::Heavy : Type);
     auto* Owner = CastChecked<ARTPSCombatCharacter>(GetOwner());
     auto* State = GetWorld()->GetGameState<ARTPSBossGameState>();
     auto* Anim = Owner->GetMesh()->GetAnimInstance();
-    if (!Swing || !Anim || bAttacking || !State || !State->bEncounterReady ||
+    if (!Swing || !Anim || !State || !State->bEncounterReady || Owner->Combat->IsGuarding() ||
+        Owner->Attributes->GetStamina() < Spec.Cost ||
         State->Result != ERTPSDuelResult::Fighting || !Owner->GetCharacterMovement()->IsMovingOnGround() ||
         !Owner->Combat->CanAct()) return false;
-    Montage = Anim->PlaySlotAnimationAsDynamicMontage(Swing, TEXT("DefaultSlot"), .10f, .14f);
+    // A charged release already holds the raised pose. Skip the lifting portion.
+    const float Skip = Type == ERTPSStrike::Charged ? .30f : 0.f;
+    Montage = Anim->PlaySlotAnimationAsDynamicMontage(Swing, TEXT("DefaultSlot"), .08f, .14f, 1.f, 1, -1.f, Skip);
     if (!Montage) return false;
-    if (!Owner->Combat->TryPayAction(ERTPSActionCost::Attack))
+    if (!Owner->Combat->SpendStamina(Spec.Cost))
     {
         Anim->Montage_Stop(0, Montage);
         Montage = nullptr;
         return false;
     }
+    Strike = Type;
+    bCounter = Strike == ERTPSStrike::Light && Owner->Combat->ConsumeCounter();
+    bQueuedLight = false;
+    PressureCount = 0;
+    PressurePoint = PressureDirection = FVector::ZeroVector;
     AttackId = ++State->LastAttackId;
     HitTargets.Reset();
     Samples = Contacts = DamageEvents = GrassRoots = GrassPieces = 0;
@@ -99,6 +148,7 @@ void URTPSBladeComponent::Interrupt()
 void URTPSBladeComponent::Finish(bool bCancel)
 {
     bAttacking = false;
+    bQueuedLight = false;
     bInterrupted = bCancel;
     SetComponentTickEnabled(false);
     auto* Anim = CastChecked<ARTPSCombatCharacter>(GetOwner())->GetMesh()->GetAnimInstance();
@@ -110,6 +160,8 @@ void URTPSBladeComponent::Finish(bool bCancel)
         RTPSRuntimeTest::Emit(TEXT("weapon_trace"), {
             {TEXT("attempt_id"), GetWorld()->GetGameState<ARTPSBossGameState>()->AttemptId.ToString()},
             {TEXT("attack_id"), LexToString(AttackId)}, {TEXT("attacker"), GetOwner()->GetName()},
+            {TEXT("strike"), UEnum::GetValueAsString(Strike)}, {TEXT("counter"), LexToString(bCounter)},
+            {TEXT("pressure"), LexToString(PressureCount)},
             {TEXT("samples"), LexToString(Samples)}, {TEXT("contacts"), LexToString(Contacts)},
             {TEXT("interrupted"), LexToString(bCancel)}});
     }
@@ -145,8 +197,9 @@ void URTPSBladeComponent::TickComponent(float Dt, ELevelTick TickType, FActorCom
         return;
     }
     const float Position = Anim->Montage_GetPosition(Montage);
-    const float Open = bHeavy ? .55f : .25f;
-    const float Close = bHeavy ? .95f : .55f;
+    const auto Spec = RTPSStrike::Get(Strike);
+    const float Open = Spec.Open;
+    const float Close = Spec.Close;
     if (Position < LastPosition) { Interrupt(); return; }
     if (Position >= Open && LastPosition < Close)
     {
@@ -181,6 +234,26 @@ void URTPSBladeComponent::Trace(const FTransform& From, const FTransform& To, TA
         Paths.Add({From.TransformPosition(Point), To.TransformPosition(Point), HalfWidth * Scale});
     }
     LastTip = Paths.Last().End;
+    ApplyPressure(Paths.Last().Start, LastTip);
+}
+
+void URTPSBladeComponent::ApplyPressure(const FVector& From, const FVector& To)
+{
+    const auto Spec = RTPSStrike::Get(Strike);
+    // Stamp laterally at 30 Hz of clip time. A descending slam only stamps once,
+    // when the tip first comes within 32 cm of the ground beneath the attacker.
+    if (Spec.bSlam ? (PressureCount > 0 || To.Z >= From.Z) : (Samples % 4 != 0)) return;
+    auto* Character = CastChecked<ARTPSCombatCharacter>(GetOwner());
+    const auto& Floor = Character->GetCharacterMovement()->CurrentFloor;
+    if (!Floor.IsWalkableFloor() || To.Z - Floor.HitResult.ImpactPoint.Z > (Spec.bSlam ? 32 : 95)) return;
+    auto* Hero = Cast<ARTPSHero>(UGameplayStatics::GetPlayerPawn(this, 0));
+    if (!Hero || !Hero->GrassBend) return;
+    const FVector Dir = Spec.bSlam ? FVector::ZeroVector : (To - From).GetSafeNormal2D();
+    if (!Spec.bSlam && Dir.IsNearlyZero()) return;
+    PressurePoint = To;
+    PressureDirection = Dir;
+    Hero->GrassBend->PushGrass(To, Dir, Spec.PressureRadius, Spec.bSlam ? 1.f : .78f);
+    ++PressureCount;
 }
 
 void URTPSBladeComponent::Resolve(TConstArrayView<FRTPSBladePath> Paths)

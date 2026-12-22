@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "AbilitySystemInterface.h"
+#include "BossEncounter/RTPSStrike.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/GameStateBase.h"
@@ -35,6 +36,8 @@ public:
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Combat")
     TObjectPtr<class URTPSBladeComponent> Blade;
     virtual void InterruptActions();
+private:
+    UPROPERTY() TObjectPtr<UAnimSequence> RecoilClip;
 };
 
 UCLASS()
@@ -55,6 +58,7 @@ public:
 
     UPROPERTY(BlueprintReadOnly, Category="Movement")
     bool bRolling = false;
+    UPROPERTY(BlueprintReadOnly, Category="Combat") bool bCharging = false;
 
     UPROPERTY(EditDefaultsOnly, Category="Movement", meta=(ClampMin="0.1"))
     float RollDuration = 0.68f;
@@ -64,10 +68,26 @@ public:
 
     UFUNCTION(BlueprintCallable, Category="Movement")
     void RefreshGameplayInput();
+    virtual void InterruptActions() override;
 
 private:
     friend class URTPSRollAbility;
-    virtual void InterruptActions() override;
+    bool CanStartAction() const;
+    void BeginHeavy();
+    void ReleaseHeavy();
+    void CancelHeavy();
+    void LowerGuard();
+    void Spin();
+    void RaiseGuard();
+    void StopStance();
+    void HoldPose(UAnimSequence* Clip);
+    double ChargeStart = 0;
+    UPROPERTY() TObjectPtr<class UAnimMontage> Stance;
+    UPROPERTY() TObjectPtr<UAnimSequence> GuardClip;
+    UPROPERTY() TObjectPtr<UAnimSequence> ChargeClip;
+    UPROPERTY() TObjectPtr<UInputAction> GuardAction;
+    UPROPERTY() TObjectPtr<UInputAction> SpinAction;
+    UPROPERTY() TObjectPtr<UInputAction> HeavyAction;
     void Move(const FInputActionValue& Value);
     void Look(const FInputActionValue& Value);
     void Sprint(const FInputActionValue& Value);
@@ -103,6 +123,8 @@ class RTPS_API ARTPSAshKnight : public ARTPSCombatCharacter
     GENERATED_BODY()
 public:
     ARTPSAshKnight();
+    UFUNCTION(BlueprintCallable, Category="Combat")
+    bool Attack(bool bSmash);
 };
 
 UCLASS()
@@ -168,10 +190,13 @@ private:
         TWeakObjectPtr<ARTPSCombatCharacter> Source;
         TWeakObjectPtr<ARTPSCombatCharacter> Target;
         int32 AttackId;
+        ERTPSStrike Type;
+        bool bCounter;
     };
     TArray<FStrike> Strikes;
     int32 LastHeroSwing = 0;
     double CounterAt = 0;
+    bool bNextSmash = false;
     bool bRestarting = false;
     void PrepareEncounter();
     FTimerHandle PrepareTimer;

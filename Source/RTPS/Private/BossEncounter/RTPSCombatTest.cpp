@@ -49,4 +49,30 @@ bool FRTPSCombatTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRTPSStrikeTest, "RTPS.Boss.Combat.Windows",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FRTPSStrikeTest::RunTest(const FString& Parameters)
+{
+    using namespace RTPSStrike;
+    using E = ERTPSStrike;
+    using D = ERTPSDefense;
+    TestFalse(TEXT("Early tap"), CanChain(E::Light, .239f));
+    TestTrue(TEXT("Queue at opening"), CanChain(E::Light, .24f));
+    TestTrue(TEXT("Queue at closing"), CanChain(E::ReturnCut, .68f));
+    TestFalse(TEXT("Late tap"), CanChain(E::ReturnCut, .681f));
+    TestFalse(TEXT("No fourth hit"), CanChain(E::Finisher, .5f));
+    TestFalse(TEXT("Committed spin"), CanCancel(E::Spin, .99f));
+    TestTrue(TEXT("Cancel recovery"), CanCancel(E::Spin, 1.f));
+    TestTrue(TEXT("Charged slam"), Get(E::Charged).bSlam && Get(E::Charged).Damage > Get(E::Heavy).Damage);
+    TestEqual(TEXT("Just in front"), Defend(false,false,0,true,.5f,ParryWindow,true,10), D::Parry);
+    TestEqual(TEXT("Side exposed"), Defend(false,false,0,true,.49f,0,true,100), D::Hit);
+    TestEqual(TEXT("Smash"), Defend(false,false,0,true,1,0,Get(E::Smash).bParryable,100), D::Guard);
+    TestEqual(TEXT("Exhausted"), Defend(false,false,0,true,1,.17f,true,GuardCost), D::GuardBreak);
+    TestEqual(TEXT("Last perfect instant"), Defend(true,true,PerfectWindow,true,1,0,true,100), D::PerfectDodge);
+    TestEqual(TEXT("Ordinary roll"), Defend(true,true,.15f,false,0,0,true,100), D::Dodge);
+    TestEqual(TEXT("Non-roll immunity"), Defend(true,false,0,false,0,0,true,100), D::Dodge);
+    return true;
+}
+
 #endif

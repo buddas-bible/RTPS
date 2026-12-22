@@ -12,6 +12,9 @@ namespace MeadowCombat
     UE_DEFINE_GAMEPLAY_TAG_STATIC(Dead, "RTPS.State.Dead");
     UE_DEFINE_GAMEPLAY_TAG_STATIC(Staggered, "RTPS.State.Staggered");
     UE_DEFINE_GAMEPLAY_TAG_STATIC(Invulnerable, "RTPS.State.Invulnerable");
+    UE_DEFINE_GAMEPLAY_TAG_STATIC(Guarding, "RTPS.State.Guarding");
+    UE_DEFINE_GAMEPLAY_TAG_STATIC(Broken, "RTPS.State.GuardBroken");
+    UE_DEFINE_GAMEPLAY_TAG_STATIC(Counter, "RTPS.State.CounterReady");
     UE_DEFINE_GAMEPLAY_TAG_STATIC(Health, "RTPS.Delta.Health");
     UE_DEFINE_GAMEPLAY_TAG_STATIC(Mana, "RTPS.Delta.Mana");
     UE_DEFINE_GAMEPLAY_TAG_STATIC(Stamina, "RTPS.Delta.Stamina");
@@ -68,7 +71,88 @@ void URTPSCombatSystem::EndPlay(const EEndPlayReason::Type Reason)
 bool URTPSCombatSystem::IsDead() const { return HasMatchingGameplayTag(MeadowCombat::Dead); }
 bool URTPSCombatSystem::IsStaggered() const { return HasMatchingGameplayTag(MeadowCombat::Staggered); }
 bool URTPSCombatSystem::IsInvulnerable() const { return HasMatchingGameplayTag(MeadowCombat::Invulnerable); }
-bool URTPSCombatSystem::CanAct() const { return Stats && !IsDead() && !IsStaggered(); }
+bool URTPSCombatSystem::CanAct() const { return Stats && !IsDead() && !IsStaggered() && !IsGuardBroken(); }
+bool URTPSCombatSystem::IsGuarding() const { return HasMatchingGameplayTag(MeadowCombat::Guarding); }
+bool URTPSCombatSystem::IsGuardBroken() const { return HasMatchingGameplayTag(MeadowCombat::Broken); }
+bool URTPSCombatSystem::HasCounter() const { return HasMatchingGameplayTag(MeadowCombat::Counter); }
+
+bool URTPSCombatSystem::SpendStamina(float Amount)
+{
+    if (!CanAct() || !FMath::IsFinite(Amount) || Amount <= 0 || Stats->GetStamina() < Amount) return false;
+    ApplyDelta(this, 0, 0, -Amount, 0);
+    return true;
+}
+
+void URTPSCombatSystem::SetGuard(bool bActive)
+{
+    if (IsGuarding() == bActive) return;
+    if (!bActive) RemoveLooseGameplayTag(MeadowCombat::Guarding);
+    else if (CanAct() && Stats->GetStamina() > 0)
+    {
+        GuardStart = GetWorld()->GetTimeSeconds();
+        AddLooseGameplayTag(MeadowCombat::Guarding);
+    }
+}
+
+void URTPSCombatSystem::BeginDodge()
+{
+    RollStart = GetWorld()->GetTimeSeconds();
+}
+
+bool URTPSCombatSystem::ConsumeCounter()
+{
+    if (!HasCounter()) return false;
+    RemoveActiveEffectsWithGrantedTags(FGameplayTagContainer(MeadowCombat::Counter));
+    return true;
+}
+
+bool URTPSCombatSystem::ReceiveStrike(ARTPSCombatCharacter& Source, ERTPSStrike Type, int32 AttackId, bool bCounter)
+{
+    if (!Stats || IsDead()) return false;
+    auto* Target = CastChecked<ARTPSCombatCharacter>(GetAvatarActor());
+    const auto* Hero = Cast<ARTPSHero>(Target);
+    const auto Spec = RTPSStrike::Get(Type);
+    const double Now = GetWorld()->GetTimeSeconds();
+    const FVector Incoming = (Source.GetActorLocation() - Target->GetActorLocation()).GetSafeNormal2D();
+    const float Facing = FVector::DotProduct(Target->GetActorForwardVector(), Incoming);
+    DefenseAge = IsInvulnerable() ? Now - RollStart : IsGuarding() ? Now - GuardStart : -1;
+    LastDefense = RTPSStrike::Defend(IsInvulnerable(), Hero && Hero->bRolling, DefenseAge,
+        IsGuarding(), Facing, DefenseAge, Spec.bParryable, Stats->GetStamina());
+    ++ResolvedStrikes;
+    if (!RTPSRuntimeTest::Directory().IsEmpty())
+    {
+        const auto* State = GetWorld()->GetGameState<ARTPSBossGameState>();
+        RTPSRuntimeTest::Emit(TEXT("strike_resolved"), {
+            {TEXT("attempt_id"), State ? State->AttemptId.ToString() : FString()},
+            {TEXT("attack_id"), LexToString(AttackId)},
+            {TEXT("defense"), UEnum::GetValueAsString(LastDefense)},
+            {TEXT("strike"), UEnum::GetValueAsString(Type)}, {TEXT("age"), LexToString(DefenseAge)}});
+    }
+    switch (LastDefense)
+    {
+    case ERTPSDefense::PerfectDodge:
+        TimedState(MeadowCombat::Counter, RTPSStrike::CounterWindow);
+        break;
+    case ERTPSDefense::Parry:
+        Source.Combat->ApplyHit(Target, ERTPSDamageKind::Weapon, 0, Source.Attributes->GetMaxPoise(), AttackId);
+        break;
+    case ERTPSDefense::Guard:
+        SpendStamina(RTPSStrike::GuardCost);
+        break;
+    case ERTPSDefense::GuardBreak:
+        ApplyDelta(this, 0, 0, -Stats->GetStamina(), 0);
+        SetGuard(false);
+        TimedState(MeadowCombat::Broken, RTPSStrike::BreakDuration);
+        CancelAllAbilities();
+        Target->InterruptActions();
+        break;
+    case ERTPSDefense::Hit:
+        return ApplyHit(&Source, ERTPSDamageKind::Weapon, Spec.Damage + (bCounter ? 14 : 0),
+            Spec.Poise + (bCounter ? 25 : 0), AttackId);
+    default: break;
+    }
+    return false;
+}
 
 void URTPSCombatSystem::ApplyDelta(URTPSCombatSystem* Source, float Health, float Mana, float Stamina, float Poise)
 {
@@ -106,6 +190,10 @@ bool URTPSCombatSystem::ApplyHit(ARTPSCombatCharacter* Source, ERTPSDamageKind K
     if (Loss == 0.f && (PoiseDamage == 0.f || OldPoise == 0.f)) return false;
     ApplyDelta(IsValid(Source) ? Source->Combat.Get() : this, -Loss, 0.f, 0.f, -PoiseDamage);
     if (Before == Stats->GetHealth() && OldPoise == Stats->GetPoise()) return false;
+    // A normal hit interrupts a committed hero action without inflicting a full poise break.
+    // The knight has armor while swinging and is stopped by a parry or depleted poise.
+    if (Before > Stats->GetHealth() && CanAct() && GetAvatarActor()->IsA<ARTPSHero>())
+        CastChecked<ARTPSCombatCharacter>(GetAvatarActor())->InterruptActions();
     if (!RTPSRuntimeTest::Directory().IsEmpty())
     {
         auto* State = GetWorld()->GetGameState<ARTPSBossGameState>();
@@ -137,7 +225,7 @@ bool URTPSCombatSystem::TryPayAction(ERTPSActionCost Action)
     switch (Action)
     {
     case ERTPSActionCost::Attack: Stamina = 15.f; break;
-    case ERTPSActionCost::Guard: Stamina = 10.f; break;
+    case ERTPSActionCost::Guard: Stamina = RTPSStrike::GuardCost; break;
     case ERTPSActionCost::Special: Mana = 25.f; break;
     default: return false;
     }
@@ -163,7 +251,7 @@ void URTPSCombatSystem::StaminaChanged(const FOnAttributeChangeData& Change)
 
 void URTPSCombatSystem::RecoverStamina()
 {
-    if (CanAct() && Stats->GetStamina() < Stats->GetMaxStamina())
+    if (CanAct() && !IsGuarding() && Stats->GetStamina() < Stats->GetMaxStamina())
     {
         ApplyDelta(this, 0.f, 0.f, StaminaPerSecond * MeadowCombat::RegenStep, 0.f);
     }
@@ -175,6 +263,9 @@ void URTPSCombatSystem::HealthChanged(const FOnAttributeChangeData& Change)
 {
     if (Change.NewValue > 0.f || IsDead()) return;
     AddLooseGameplayTag(MeadowCombat::Dead);
+    SetGuard(false);
+    ConsumeCounter();
+    RemoveActiveEffectsWithGrantedTags(FGameplayTagContainer(MeadowCombat::Broken));
     GetWorld()->GetTimerManager().ClearTimer(RegenTimer);
     CancelAllAbilities();
     RemoveActiveEffectsWithGrantedTags(FGameplayTagContainer(MeadowCombat::Staggered));

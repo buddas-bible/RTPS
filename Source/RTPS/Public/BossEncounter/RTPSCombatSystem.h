@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "AbilitySystemComponent.h"
+#include "BossEncounter/RTPSStrike.h"
 #include "GameFramework/DamageType.h"
 #include "RTPSCombatSystem.generated.h"
 
@@ -65,6 +66,21 @@ public:
     void GrantInvulnerability(float Seconds);
 
     bool PaySprint(float Seconds);
+    bool SpendStamina(float Amount);
+    void SetGuard(bool bActive);
+    void BeginDodge();
+    bool ConsumeCounter();
+    bool ReceiveStrike(ARTPSCombatCharacter& Source, ERTPSStrike Type, int32 AttackId, bool bCounter);
+
+    UFUNCTION(BlueprintPure, Category="Combat")
+    bool IsGuarding() const;
+    UFUNCTION(BlueprintPure, Category="Combat")
+    bool IsGuardBroken() const;
+    UFUNCTION(BlueprintPure, Category="Combat")
+    bool HasCounter() const;
+    UPROPERTY(BlueprintReadOnly, Category="Combat") ERTPSDefense LastDefense = ERTPSDefense::None;
+    UPROPERTY(BlueprintReadOnly, Category="Combat") int32 ResolvedStrikes = 0;
+    UPROPERTY(BlueprintReadOnly, Category="Combat") float DefenseAge = 0;
 
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Combat", meta=(ClampMin="0"))
     float StaminaDelay = 1.f;
@@ -84,5 +100,7 @@ private:
     void PoiseChanged(const FOnAttributeChangeData& Change);
     void StaggerChanged(FGameplayTag Tag, int32 Count);
     void RecoverStamina();
+    double GuardStart = -1;
+    double RollStart = -1;
     FTimerHandle RegenTimer;
 };

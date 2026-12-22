@@ -71,8 +71,11 @@ def validate(world, hero, knight):
         require(isinstance(asc, u.AbilitySystemComponent), "missing GAS component")
         for evt in ("on_died", "on_staggered"):
             callback = observe(label, evt)
-            prop(asc, evt).add_callable(callback)
-            listeners.append(callback)
+            # Keep the UE Python delegate wrapper alive until this PIE attempt ends.
+            # Retaining just the Python callable can lose notifications during GC.
+            binding = prop(asc, evt)
+            binding.add_callable(callback)
+            listeners.append((binding, callback))
         initial = snapshot(actor)
         report["actors"][label] = dict(initial=initial, component=asc.get_class().get_name())
         for k in ("health", "mana", "stamina", "poise"):

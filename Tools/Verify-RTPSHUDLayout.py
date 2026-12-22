@@ -1,4 +1,4 @@
-"""B07 PIE entry point. The same Development probe is used in packaged runs."""
+"""B07/B08 PIE entry point. The same Development probes run in packaged games."""
 import json
 import re
 import time

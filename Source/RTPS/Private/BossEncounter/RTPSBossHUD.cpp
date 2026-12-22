@@ -164,6 +164,8 @@ void URTPSBossHUDRoot::BuildLayout()
         CastChecked<UCanvasPanelSlot>(Number->Slot)->SetAlignment({.5,.5});
         Numbers.Add(Number);
     }
+    Element(TEXT("Hotbar1"),.5,1,0,-136,744,76);
+    Element(TEXT("Hotbar2"),.5,1,0,-216,744,76);
     BuildVariants();
 }
 
@@ -173,6 +175,9 @@ void URTPSBossHUDRoot::Bind(URTPSBossHUDModel* Source)
     Model = Source;
     if (!Model) return;
     bRecovered = !Applied.Load();
+    if (const auto* PC = Cast<ARTPSBossPlayerController>(GetOwningPlayer()))
+        for (auto& Key : Applied.Hotbar.Keys)
+            if (Key.Key.IsValid() && PC->IsDirectKey(Key.Key)) { Key = {}; bRecovered = true; }
     Model->Changed.AddUObject(this, &ThisClass::Refresh);
     for (const auto& Entry : Model->Values) Refresh(Entry.Key);
     UpdateLayout();
@@ -232,6 +237,7 @@ void URTPSBossHUDRoot::NativeTick(const FGeometry& Geometry, float Delta)
     auto* PC = Cast<ARTPSBossPlayerController>(GetOwningPlayer());
     if (!PC || !Model) return;
     const auto* Encounter = PC->GetWorld()->GetGameState<ARTPSBossGameState>();
+    if (bClickMode && (!Encounter || Encounter->Result != ERTPSDuelResult::Fighting)) SetClickMode(false);
     if (bEditing && (!Encounter || Encounter->bInCombat || Encounter->Result != ERTPSDuelResult::Fighting))
         EndLayoutEdit(false);
     const FVector2D Size = Geometry.GetLocalSize();

@@ -20,7 +20,8 @@ namespace
             {TEXT("BossHP"),TEXT("기사 체력")},{TEXT("BossPoise"),TEXT("기사 강인도")},{TEXT("Effects"),TEXT("상태 효과")},
             {TEXT("Wind"),TEXT("풍향")},{TEXT("LockOn"),TEXT("락온")},{TEXT("CombatLog"),TEXT("전투 로그")},
             {TEXT("Notification"),TEXT("알림")},{TEXT("Equipment"),TEXT("장비")},{TEXT("Item"),TEXT("소지품")},
-            {TEXT("DamageNumbers"),TEXT("피해 숫자")},{TEXT("Objective"),TEXT("목표")}
+            {TEXT("DamageNumbers"),TEXT("피해 숫자")},{TEXT("Objective"),TEXT("목표")},
+            {TEXT("Hotbar1"),TEXT("단축바 1")},{TEXT("Hotbar2"),TEXT("단축바 2")}
         };
         return *Titles.FindChecked(Id);
     }
@@ -29,7 +30,7 @@ namespace
         if (Id == TEXT("Stamina")) return Form ? TEXT("추적 원형") : TEXT("막대");
         if (Id == TEXT("Wind")) return Form ? TEXT("나침반") : TEXT("화살표");
         if (FMeadowProfile::Forms(Id) == 1) return TEXT("기본형");
-        if (Form == 2) return Id == TEXT("Effects") ? TEXT("격자") : TEXT("숫자");
+        if (Form == 2) return Id == TEXT("Effects") || FMeadowHotbar::Bar(Id)>=0 ? TEXT("격자") : TEXT("숫자");
         return Form ? TEXT("세로") : TEXT("가로");
     }
 }
@@ -42,11 +43,14 @@ bool URTPSBossHUDRoot::BeginLayoutEdit()
     if (!Model || bEditing || !State || !State->bEncounterReady || State->bInCombat ||
         State->Result != ERTPSDuelResult::Fighting || !Hero || !Hero->Combat->CanAct() ||
         Hero->Blade->bAttacking || Hero->bRolling || Hero->bCharging || Hero->Combat->IsGuarding()) return false;
+    if (bClickMode) SetClickMode(false);
+    ClearBarEdit();
     Draft = Applied;
     State->bLayoutEditing = bEditing = true;
     bSaveFailed = false;
     Hero->InterruptActions();
     Hero->DisableInput(PC);
+    PC->FlushPressedKeys();
     PC->SetIgnoreLookInput(true);
     PC->SetIgnoreMoveInput(true);
     SetIsFocusable(true);
@@ -70,6 +74,7 @@ void URTPSBossHUDRoot::EndLayoutEdit(bool bApply)
         bRecovered = false;
     }
     PointerUp();
+    ClearBarEdit();
     bEditing = false;
     Buttons.Reset();
     SetIsFocusable(false);
@@ -198,6 +203,7 @@ void URTPSBossHUDRoot::MoveSelected(FVector2D Center, bool bAlign)
 void URTPSBossHUDRoot::PointerDown(FVector2D Point)
 {
     if (!bEditing) return;
+    if (BarDown(Point,false)) return;
     for (const auto& Button : Buttons)
         if (Button.Bounds.IsInside(Point)) { Command(Button.Action); return; }
     const auto Top = Buttons[0].Bounds.Min-FVector2D(16,12);
@@ -217,6 +223,7 @@ void URTPSBossHUDRoot::PointerDown(FVector2D Point)
 
 void URTPSBossHUDRoot::PointerMove(FVector2D Point)
 {
+    if (DragAction!=EMeadowAction::Empty) { DragPoint=Point; InvalidateLayoutAndVolatility(); return; }
     if (bDragging) MoveSelected(Point+DragOffset,true);
 }
 
@@ -229,10 +236,18 @@ void URTPSBossHUDRoot::PointerUp()
 
 FReply URTPSBossHUDRoot::NativeOnMouseButtonDown(const FGeometry& Geo, const FPointerEvent& Event)
 {
+    const auto Point = Geo.AbsoluteToLocal(Event.GetScreenSpacePosition());
+    if (bClickMode)
+    {
+        const int32 Index = SlotAt(Point);
+        if (Index>=0 && Event.GetEffectingButton()==EKeys::LeftMouseButton) ActivateSlot(Index);
+        return FReply::Handled();
+    }
     if (!bEditing) return FReply::Unhandled();
     if (Event.GetEffectingButton() == EKeys::LeftMouseButton)
-        PointerDown(Geo.AbsoluteToLocal(Event.GetScreenSpacePosition()));
-    return bDragging ? FReply::Handled().CaptureMouse(TakeWidget()) : FReply::Handled();
+        PointerDown(Point);
+    if (Event.GetEffectingButton()==EKeys::RightMouseButton) BarDown(Point,true);
+    return bDragging || DragAction!=EMeadowAction::Empty ? FReply::Handled().CaptureMouse(TakeWidget()) : FReply::Handled();
 }
 
 FReply URTPSBossHUDRoot::NativeOnMouseMove(const FGeometry& Geo, const FPointerEvent& Event)
@@ -242,10 +257,14 @@ FReply URTPSBossHUDRoot::NativeOnMouseMove(const FGeometry& Geo, const FPointerE
     return FReply::Handled();
 }
 
-FReply URTPSBossHUDRoot::NativeOnMouseButtonUp(const FGeometry&, const FPointerEvent& Event)
+FReply URTPSBossHUDRoot::NativeOnMouseButtonUp(const FGeometry& Geo, const FPointerEvent& Event)
 {
     if (!bEditing) return FReply::Unhandled();
-    if (Event.GetEffectingButton() == EKeys::LeftMouseButton) PointerUp();
+    if (Event.GetEffectingButton() == EKeys::LeftMouseButton)
+    {
+        BarDrop(Geo.AbsoluteToLocal(Event.GetScreenSpacePosition()));
+        PointerUp();
+    }
     return FReply::Handled().ReleaseMouseCapture();
 }
 
@@ -259,8 +278,19 @@ FReply URTPSBossHUDRoot::NativeOnMouseWheel(const FGeometry&, const FPointerEven
 
 FReply URTPSBossHUDRoot::NativeOnKeyDown(const FGeometry&, const FKeyEvent& Event)
 {
+    if (bClickMode)
+    {
+        if (!Event.IsRepeat() && (Event.GetKey()==EKeys::Tab || Event.GetKey()==EKeys::Escape)) SetClickMode(false);
+        return FReply::Handled();
+    }
     if (!bEditing) return FReply::Unhandled();
     const FKey Key = Event.GetKey();
+    if (Binding>=0 || DragAction!=EMeadowAction::Empty)
+    {
+        const uint8 Mask = (Event.IsControlDown()?1:0) | (Event.IsShiftDown()?2:0) | (Event.IsAltDown()?4:0);
+        if (!Event.IsRepeat()) BarKey({Key,Mask});
+        return FReply::Handled();
+    }
     if (Key == EKeys::Left || Key == EKeys::Right || Key == EKeys::Up || Key == EKeys::Down)
     {
         const FVector2D Delta((Key==EKeys::Right)-(Key==EKeys::Left), (Key==EKeys::Down)-(Key==EKeys::Up));
@@ -278,7 +308,7 @@ FReply URTPSBossHUDRoot::NativeOnKeyDown(const FGeometry&, const FKeyEvent& Even
 int32 URTPSBossHUDRoot::NativePaint(const FPaintArgs& Args, const FGeometry& Geo, const FSlateRect& Cull,
     FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle& Style, bool bEnabled) const
 {
-    const int32 BaseLayer = Super::NativePaint(Args,Geo,Cull,Out,Layer,Style,bEnabled);
+    const int32 BaseLayer = PaintBars(Geo,Out,Super::NativePaint(Args,Geo,Cull,Out,Layer,Style,bEnabled));
     if (!bEditing || Buttons.IsEmpty()) return BaseLayer;
     const auto Highlight = FLinearColor(.99f,.72f,.31f);
     const auto Border = FLinearColor(.62f,.88f,.86f,.62f);

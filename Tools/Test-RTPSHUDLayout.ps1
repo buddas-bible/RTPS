@@ -1,20 +1,22 @@
-# B07. Without -Executable run standalone PIE. With it, exercise three real window sizes and fresh processes.
+# B07 layout or B08 hotbars. Use a separate profile per run, shared only with its restore process.
 [CmdletBinding()]
 param(
     [string]$Executable,
+    [switch]$Hotbar,
     [string]$EngineRoot = 'E:\Game\UE_5.8',
     [int]$TimeoutSeconds = 1800
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
-$runId = 'B07-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0,8)
+$stage = if ($Hotbar) {'B08'} else {'B07'}
+$runId = "$stage-" + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0,8)
 $run = (New-Item -ItemType Directory -Path (Join-Path $repo "Saved/BossTests/$runId") -Force).FullName
 $result = Join-Path $run 'result.json'
 $pie = [string]::IsNullOrEmpty($Executable)
 $playSettings = Join-Path $repo 'Saved/Config/WindowsEditor/EditorPerProjectUserSettings.ini'
 $oldMode = $null
 $report = [ordered]@{
-    stage='B07'; runId=$runId; result='RUNNING'; failedStep=$null; screenshots=$false
+    stage=$stage; runId=$runId; result='RUNNING'; failedStep=$null; screenshots=$false
     map='L_BossMeadow'; mode=$(if ($pie) {'PIE'} else {'Win64 Development'}); tests=@()
 }
 function Write-LayoutReport {
@@ -39,9 +41,10 @@ function Test-LayoutRun([string]$Label,[string]$Mode,[int]$Width,[int]$Height) {
     } else {
         $argsList += @('/Game/BossEncounter/Maps/L_BossMeadow', '-Windowed','-ForceRes',"-ResX=$Width","-ResY=$Height")
     }
+    $probeMode = if ($Hotbar) {"bar-$Mode"} else {$Mode}
     $argsList += @('-RenderOffscreen','-NoSteam','-NoSaveConfig','-NoSound','-unattended','-NoTraceServer',
         '-NoLiveCoding','-NoSplash','-NoUdpMessaging','-NoSourceControl','-SCCProvider=None','-NoCrashDialog',
-        "-RTPSHUDTest=$Mode", ('"-RTPSRuntimeTestDir={0}"' -f $dir),
+        "-RTPSHUDTest=$probeMode", ('"-RTPSRuntimeTestDir={0}"' -f $dir),
         ('"-abslog={0}"' -f (Join-Path $dir "$Mode.log")))
     $child = Start-Process -FilePath $exe -ArgumentList $argsList -WindowStyle Hidden -PassThru
     $script:step = "$Label/$Mode/timeout"
@@ -54,7 +57,7 @@ function Test-LayoutRun([string]$Label,[string]$Mode,[int]$Width,[int]$Height) {
     if ($child.ExitCode -ne 0) { throw "Exit code $($child.ExitCode)" }
     $script:step = "$Label/$Mode/events"
     $rows = @(Get-Content -LiteralPath $events -Encoding UTF8 | ForEach-Object { $_ | ConvertFrom-Json } |
-        Where-Object { $_.mode -eq $Mode })
+        Where-Object { $_.mode -eq $probeMode })
     $done = @($rows | Where-Object event -eq 'layout_result')
     if ($done.Count -ne 1) { throw 'Expected one layout_result' }
     $entry.checks = [int]$done[0].checks
@@ -70,7 +73,19 @@ function Test-LayoutRun([string]$Label,[string]$Mode,[int]$Width,[int]$Height) {
     if (!$pie -and ([double]$entry.sample.width -ne $Width -or [double]$entry.sample.height -ne $Height)) {
         throw 'Viewport does not match requested resolution'
     }
-    if ($Mode -eq 'restore') {
+    if ($Hotbar) {
+        $script:step = "$Label/$Mode/hotbar"
+        $entry.refusals = @($rows | Where-Object event -eq 'hotbar_refusal')
+        if ($entry.refusals.Count -ne 3 -or $entry.sample.slots -ne '24') { throw 'Missing hotbar measurements' }
+        foreach ($row in $entry.refusals) {
+            if ($row.key -ne $row.expected -or $row.click -ne $row.expected -or $row.macro -ne $row.expected) {
+                throw "Inconsistent rejection for $($row.expected)"
+            }
+        }
+        if ($Mode -eq 'restore' -and $report.tests[-2].sample.mapping -ne $entry.sample.mapping) {
+            throw 'Hotbar bindings or actions changed after restart'
+        }
+    } elseif ($Mode -eq 'restore') {
         $script:step = "$Label/$Mode/restore"
         $prior = $report.tests[-2].sample
         $entry.positionErrorPx = [math]::Sqrt([math]::Pow(([double]$prior.x - [double]$entry.sample.x),2) +
@@ -94,12 +109,13 @@ try {
         Test-LayoutRun 'PIE' 'edit' 0 0
     } else {
         $exe = (Resolve-Path -LiteralPath $Executable).Path
-        foreach ($size in '1280x720','1920x1080','2560x1080') {
+        $sizes = if ($Hotbar) { '1920x1080' } else { '1280x720','1920x1080','2560x1080' }
+        foreach ($size in $sizes) {
             $w,$h = $size.Split('x')
             Test-LayoutRun $size 'edit' $w $h
             Test-LayoutRun $size 'restore' $w $h
         }
-        Test-LayoutRun 'damaged-profile' 'recover' 1280 720
+        if (!$Hotbar) { Test-LayoutRun 'damaged-profile' 'recover' 1280 720 }
     }
     $report.result='PASS'
 } catch {

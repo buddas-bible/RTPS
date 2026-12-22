@@ -107,14 +107,12 @@ bool ARTPSHero::CanStartAction() const
 
 void ARTPSHero::RequestAttack()
 {
-    if (CanStartAction() && !bCharging && !Combat->IsGuarding() && Blade->RequestLight())
-        GetCharacterMovement()->StopMovementImmediately();
+    if (auto* PC = Cast<ARTPSBossPlayerController>(Controller)) PC->Actions.Run(*PC, EMeadowAction::Light);
 }
 
 void ARTPSHero::Spin()
 {
-    if (CanStartAction() && !bCharging && !Combat->IsGuarding() && Blade->StartSwing(ERTPSStrike::Spin))
-        GetCharacterMovement()->StopMovementImmediately();
+    if (auto* PC = Cast<ARTPSBossPlayerController>(Controller)) PC->Actions.Run(*PC, EMeadowAction::Spin);
 }
 
 void ARTPSHero::HoldPose(UAnimSequence* Clip)
@@ -135,7 +133,7 @@ void ARTPSHero::StopStance()
 
 void ARTPSHero::BeginHeavy()
 {
-    if (!CanStartAction() || Blade->bAttacking || bCharging || Combat->IsGuarding() ||
+    if (!Blade->IsEquipped() || !CanStartAction() || Blade->bAttacking || bCharging || Combat->IsGuarding() ||
         Attributes->GetStamina() < RTPSStrike::Get(ERTPSStrike::Heavy).Cost) return;
     bCharging = true;
     ChargeStart = GetWorld()->GetTimeSeconds();
@@ -157,7 +155,7 @@ void ARTPSHero::CancelHeavy()
 
 void ARTPSHero::RaiseGuard()
 {
-    if (!CanStartAction() || !Blade->CanCancel() || Combat->IsGuarding() || Attributes->GetStamina() <= 0) return;
+    if (!Blade->IsEquipped() || !CanStartAction() || !Blade->CanCancel() || Combat->IsGuarding() || Attributes->GetStamina() <= 0) return;
     Blade->Interrupt();
     CancelHeavy();
     Combat->SetGuard(true);

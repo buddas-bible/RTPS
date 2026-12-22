@@ -64,6 +64,14 @@ void URTPSBladeComponent::BeginPlay()
     AddTickPrerequisiteComponent(GetAttachParent());
 }
 
+bool URTPSBladeComponent::SetEquipped(bool bNewEquipped)
+{
+    if (bAttacking) return false;
+    bEquipped = bNewEquipped;
+    SetVisibility(bEquipped);
+    return true;
+}
+
 bool URTPSBladeComponent::CanCancel() const
 {
     return !bAttacking || RTPSStrike::CanCancel(Strike, LastPosition);
@@ -90,7 +98,7 @@ void URTPSBladeComponent::AdvanceChain()
 
 bool URTPSBladeComponent::StartSwing(ERTPSStrike Type)
 {
-    if (bAttacking || bHeavy != (Type == ERTPSStrike::Cleave || Type == ERTPSStrike::Smash)) return false;
+    if (!bEquipped || bAttacking || bHeavy != (Type == ERTPSStrike::Cleave || Type == ERTPSStrike::Smash)) return false;
     const auto Spec = RTPSStrike::Get(Type);
     Swing = (Type == ERTPSStrike::Light || Type == ERTPSStrike::Cleave)
         ? PrimaryClip : Moves.FindRef(Type == ERTPSStrike::Charged ? ERTPSStrike::Heavy : Type);

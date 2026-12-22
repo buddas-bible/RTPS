@@ -114,7 +114,7 @@ struct FRTPSLayoutProbe
         case 0:
         {
             B07_CHECK("meadow", PC.GetWorld()->GetMapName().EndsWith(TEXT("L_BossMeadow")) && PC.GetNetMode()==NM_Standalone);
-            B07_CHECK("elements", Parts.Num()==14 && UI.View.X>0);
+            B07_CHECK("elements", Parts.Num()==16 && Parts.Contains(TEXT("Hotbar1")) && Parts.Contains(TEXT("Hotbar2")) && UI.View.X>0);
             if (Mode==TEXT("restore"))
             {
                 B07_CHECK("restore", !UI.bRecovered && !UI.Applied.Active && Shape() && UI.Applied.At(HP).bMoved);

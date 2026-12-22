@@ -29,13 +29,18 @@ void ARTPSBossPlayerController::InitializeMeadowHUD(ARTPSHero& Hero, ARTPSAshKni
     CaptureMeadowHUD(TEXT("initial"));
 #if UE_BUILD_DEVELOPMENT
     extern void StartMeadowLayoutProbe(ARTPSBossPlayerController&);
-    if (!RTPSRuntimeTest::Directory().IsEmpty()) StartMeadowLayoutProbe(*this);
+    extern void StartMeadowHotbarProbe(ARTPSBossPlayerController&);
+    if (!RTPSRuntimeTest::Directory().IsEmpty())
+    {
+        StartMeadowLayoutProbe(*this);
+        StartMeadowHotbarProbe(*this);
+    }
 #endif
 }
 
 void ARTPSBossPlayerController::RebuildMeadowHUD()
 {
-    if (!IsLocalController() || !HUDModel || (MeadowHUD && MeadowHUD->IsEditingLayout())) return;
+    if (!IsLocalController() || !HUDModel || (MeadowHUD && (MeadowHUD->IsEditingLayout() || MeadowHUD->IsClickMode()))) return;
     const auto Class = MeadowHUDClass.LoadSynchronous();
     if (!Class)
     {
@@ -69,7 +74,7 @@ void ARTPSBossPlayerController::ToggleMeadowHUD()
 void ARTPSDuelHUD::ShowHUD()
 {
     auto* PC = Cast<ARTPSBossPlayerController>(GetOwningPlayerController());
-    if (PC && PC->MeadowHUD && PC->MeadowHUD->IsEditingLayout()) return;
+    if (PC && PC->MeadowHUD && (PC->MeadowHUD->IsEditingLayout() || PC->MeadowHUD->IsClickMode())) return;
     Super::ShowHUD();
     if (PC && PC->MeadowHUD)
         PC->MeadowHUD->SetVisibility(bShowHUD ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
@@ -80,6 +85,7 @@ void ARTPSBossPlayerController::EndPlay(const EEndPlayReason::Type Reason)
     if (MeadowHUD)
     {
         if (MeadowHUD->IsEditingLayout()) MeadowHUD->EndLayoutEdit(false);
+        if (MeadowHUD->IsClickMode()) MeadowHUD->SetClickMode(false);
         MeadowHUD->Bind(nullptr);
         MeadowHUD->RemoveFromParent();
         MeadowHUD = nullptr;

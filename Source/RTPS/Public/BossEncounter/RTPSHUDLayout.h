@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "BossEncounter/RTPSHotbar.h"
 
 enum class EMeadowDisplay : uint8 { Always, Combat, Hidden };
 
@@ -25,6 +26,7 @@ struct FMeadowProfile
 {
     TMap<FName, FMeadowPlacement> Presets[2];
     int32 Active = 0;
+    FMeadowHotbar Hotbar;
     FMeadowPlacement& At(FName Id) { return Presets[Active].FindOrAdd(Id); }
     static int32 Forms(FName Id);
     static FString Path();

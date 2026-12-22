@@ -20,12 +20,12 @@ namespace
         return Result;
     }
 
-    // Replaced by the B12 inventory provider. No consumable action is granted here.
-    struct FMeadowPreviewItem
-    {
-        FString Name = TEXT("회복약");
-        int32 Count = 3;
-    };
+}
+
+void URTPSBossHUDModel::Loadout(bool bEquipped, int32 Count)
+{
+    Publish(TEXT("Equipment"), true, bEquipped ? TEXT("한손검") : TEXT("맨손"));
+    Publish(TEXT("Item"), true, FString::Printf(TEXT("회복약   × %d"), Count), Count);
 }
 
 void URTPSBossHUDModel::Start(ARTPSBossPlayerController& PC, ARTPSHero& Player, ARTPSAshKnight& Boss)
@@ -46,9 +46,9 @@ void URTPSBossHUDModel::Start(ARTPSBossPlayerController& PC, ARTPSHero& Player, 
     Resources();
     Status();
     Lock(PC.LockTarget.IsValid());
-    Publish(TEXT("Equipment"), true, Player.Blade ? TEXT("한손검") : TEXT("맨손"));
-    const FMeadowPreviewItem Item;
-    Publish(TEXT("Item"), true, FString::Printf(TEXT("%s   × %d"), *Item.Name, Item.Count), Item.Count);
+    Loadout(true, PC.Actions.Potions);
+    Publish(TEXT("Hotbar1"),true);
+    Publish(TEXT("Hotbar2"),true);
     Publish(TEXT("Objective"), true, TEXT("잿빛 기사를 쓰러뜨리세요"));
     Publish(TEXT("CombatLog"), false);
     Publish(TEXT("Notification"), false);

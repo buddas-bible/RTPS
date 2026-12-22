@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "AbilitySystemInterface.h"
 #include "BossEncounter/RTPSStrike.h"
+#include "BossEncounter/RTPSHotbar.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/GameStateBase.h"
@@ -72,6 +73,8 @@ public:
 
 private:
     friend class URTPSRollAbility;
+    friend class ARTPSBossPlayerController;
+    friend struct FMeadowActions;
     bool CanStartAction() const;
     void BeginHeavy();
     void ReleaseHeavy();
@@ -134,6 +137,10 @@ class RTPS_API ARTPSBossPlayerController : public APlayerController
 public:
     ARTPSBossPlayerController();
     virtual void SetupInputComponent() override;
+    virtual bool InputKey(const FInputKeyEventArgs& Params) override;
+    virtual void FlushPressedKeys() override;
+    bool IsDirectKey(FKey Key) const;
+    FMeadowActions Actions;
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     virtual void UpdateRotation(float DeltaTime) override;
 
@@ -160,6 +167,9 @@ public:
     float LockRange = 2500.f;
 
 private:
+    friend struct FMeadowActions;
+    TSet<FKey> Modifiers;
+    bool bCtrlTap = false;
     int32 HUDSequence = 0;
     UPROPERTY() TSoftClassPtr<class URTPSBossHUDRoot> MeadowHUDClass;
     UPROPERTY(Transient) TObjectPtr<class URTPSBossHUDModel> HUDModel;

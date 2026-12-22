@@ -42,6 +42,7 @@ class RTPS_API URTPSBossHUDModel : public UObject
 public:
     void Start(ARTPSBossPlayerController& PC, ARTPSHero& Player, ARTPSAshKnight& Boss);
     void Stop();
+    void Loadout(bool bEquipped, int32 Count);
     DECLARE_MULTICAST_DELEGATE_OneParam(FChanged, FName);
     FChanged Changed;
     TMap<FName, FRTPSHUDReading> Values;
@@ -97,6 +98,10 @@ public:
     bool BeginLayoutEdit();
     void EndLayoutEdit(bool bApply);
     bool IsEditingLayout() const { return bEditing; }
+    bool IsClickMode() const { return bClickMode; }
+    void SetClickMode(bool bEnabled);
+    bool Hotkey(FMeadowKey Key);
+    EMeadowReject ActivateSlot(int32 Index);
     void UpdateLayout();
     virtual FReply NativeOnMouseButtonDown(const FGeometry& Geo, const FPointerEvent& Event) override;
     virtual FReply NativeOnMouseButtonUp(const FGeometry& Geo, const FPointerEvent& Event) override;
@@ -118,6 +123,25 @@ protected:
     virtual void NativeTick(const FGeometry& Geometry, float Delta) override;
 private:
     friend struct FRTPSLayoutProbe;
+    friend struct FRTPSHotbarProbe;
+    friend class ARTPSBossPlayerController;
+    int32 SlotAt(FVector2D Point) const;
+    FBox2D SlotBox(int32 Index) const;
+    FBox2D ToolBox(int32 Tool) const;
+    bool BarDown(FVector2D Point, bool bRight);
+    void BarDrop(FVector2D Point);
+    bool BarKey(FMeadowKey Key);
+    void ClearBarEdit();
+    int32 PaintBars(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
+    bool bClickMode = false;
+    int32 Binding = INDEX_NONE;
+    int32 Exchange = INDEX_NONE;
+    int32 DragSlot = INDEX_NONE;
+    EMeadowAction DragAction = EMeadowAction::Empty;
+    FVector2D DragPoint = FVector2D::ZeroVector;
+    FString BarHint;
+    double MessageUntil = 0;
+    int32 LastSlot = INDEX_NONE;
     void BuildLayout();
     void BuildVariants();
     void UpdateVariant(FName Id, FRTPSHUDPart& Part, const FRTPSHUDReading& Row);

@@ -32,7 +32,7 @@ void URTPSBossHUDRoot::BuildVariants()
 {
     for (FName Id : Order)
     {
-        if (FMeadowProfile::Forms(Id) < 2) continue;
+        if (FMeadowProfile::Forms(Id) < 2 || FMeadowHotbar::Bar(Id)>=0) continue;
         auto& Part = Parts.FindChecked(Id);
         Part.OriginalChildren = Part.Panel->GetChildrenCount();
         Part.Variant = WidgetTree->ConstructWidget<UCanvasPanel>();
@@ -210,9 +210,12 @@ void URTPSBossHUDRoot::UpdatePanel(FName Id)
     const bool Show = bEditing || (Row.bShown && P.AllowsDisplay(bCombat));
     Part.Panel->SetVisibility(Show ? VisiblePart : Gone);
     if (Part.Variant) UpdateVariant(Id,Part,Row);
+    if (FMeadowHotbar::Bar(Id)>=0) Part.Size = FMeadowHotbar::Size(P.Form);
     if (Id == TEXT("LockOn")) Part.Size = {56,56};
     if (Id == TEXT("DamageNumbers")) Part.Size = {124,48};
-    const FVector2D Half = Part.Size * (P.Scale*.5);
+    // Keep a tall bar fully usable even when a previous horizontal form was enlarged.
+    const double RenderScale = FMath::Min(double(P.Scale),(Safe.GetSize()/Part.Size).GetMin());
+    const FVector2D Half = Part.Size * (RenderScale*.5);
     FVector2D Center = Part.HomeAnchor*View + Part.HomeOffset + (FVector2D(.5,.5)-Part.HomeAnchor)*Half*2;
     if (FollowsActor(Id,P.Form))
         Center = Safe.GetCenter() + (Id == TEXT("Stamina") ? FVector2D(95,80) :
@@ -228,7 +231,7 @@ void URTPSBossHUDRoot::UpdatePanel(FName Id)
     S->SetPosition(NumbersPanel && !bEditing ? View*.5 : Center);
     S->SetSize(NumbersPanel && !bEditing ? View : Id == TEXT("LockOn") ? FVector2D(36,36) : Part.Size);
     Part.Panel->SetRenderTransformPivot({.5,.5});
-    Part.Panel->SetRenderScale(NumbersPanel ? FVector2D(1,1) : FVector2D(P.Scale,P.Scale));
+    Part.Panel->SetRenderScale(NumbersPanel ? FVector2D(1,1) : FVector2D(RenderScale,RenderScale));
     if (NumbersPanel)
     {
         for (const auto& T : Numbers) T->SetRenderScale({P.Scale,P.Scale});

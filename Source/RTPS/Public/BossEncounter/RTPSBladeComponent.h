@@ -20,6 +20,8 @@ public:
     URTPSBladeComponent(const FObjectInitializer& ObjectInitializer);
     virtual void BeginPlay() override;
     void Equip(bool bGreatsword, UAnimSequence* Clip);
+    bool IsEquipped() const { return bEquipped; }
+    bool SetEquipped(bool bNewEquipped);
     bool StartSwing(ERTPSStrike Type);
     bool RequestLight();
     bool CanCancel() const;
@@ -48,6 +50,7 @@ public:
     UPROPERTY(BlueprintReadOnly, Category="Blade") bool bInterrupted = false;
 
 private:
+    bool bEquipped = true;
     UPROPERTY() TObjectPtr<UAnimSequence> Swing;
     UPROPERTY() TObjectPtr<UAnimMontage> Montage;
     UPROPERTY() TObjectPtr<UNiagaraSystem> Pieces;

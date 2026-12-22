@@ -9,7 +9,7 @@
 
 int32 FMeadowProfile::Forms(FName Id)
 {
-    if (Id == TEXT("HeroHP") || Id == TEXT("BossHP") || Id == TEXT("Effects")) return 3;
+    if (Id == TEXT("HeroHP") || Id == TEXT("BossHP") || Id == TEXT("Effects") || FMeadowHotbar::Bar(Id)>=0) return 3;
     if (Id == TEXT("Stamina") || Id == TEXT("Wind")) return 2;
     return 1;
 }
@@ -25,6 +25,7 @@ bool FMeadowProfile::Save() const
     const auto Root = MakeShared<FJsonObject>();
     Root->SetNumberField(TEXT("version"), 1);
     Root->SetNumberField(TEXT("active"), Active);
+    Hotbar.Save(*Root);
     for (int32 I=0; I<2; ++I)
     {
         auto Group = MakeShared<FJsonObject>();
@@ -67,7 +68,7 @@ bool FMeadowProfile::Load()
     if (!Root->TryGetNumberField(TEXT("version"), Version) || Version != 1 ||
         !Root->TryGetNumberField(TEXT("active"), Index) || (Index != 0 && Index != 1)) return false;
     Active = int32(Index);
-    bool bValid = true;
+    bool bValid = Hotbar.Load(*Root);
     for (int32 I=0; I<2; ++I)
     {
         const TSharedPtr<FJsonObject>* Group = nullptr;

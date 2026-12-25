@@ -26,6 +26,7 @@ struct FRTPSBladePath
     FVector Start;
     FVector End;
     float Radius;
+    float SampleTime = 0;
 };
 
 namespace RTPSGrassCut
@@ -33,6 +34,7 @@ namespace RTPSGrassCut
     void ResetMeadowMask(AActor& Owner);
     // An empty path is the legacy circular cut. A blade path additionally tests leaf height.
     int32 Capture(AActor& Owner, UNiagaraSystem* Effect, TArray<FRTPSGrassCutPiece>& Pieces,
-        FVector Center, float Radius, TConstArrayView<FRTPSBladePath> Path = {});
+        FVector Center, float Radius, TConstArrayView<FRTPSBladePath> Path = {},
+        TFunctionRef<void(FVector)> BeforeCellCut = [](FVector){});
     int32 Spawn(AActor& Owner, UNiagaraSystem* Effect, TConstArrayView<FRTPSGrassCutPiece> Pieces);
 }

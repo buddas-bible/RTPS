@@ -1,0 +1,57 @@
+"""PIE lifecycle for B10. Gameplay and field checks run on the game thread."""
+import json
+import re
+import time
+import traceback
+from pathlib import Path
+import unreal as u
+
+levels = u.get_editor_subsystem(u.LevelEditorSubsystem)
+match = re.search(r'-RTPSRuntimeTestDir=(?:"([^"]+)"|(\S+))', u.SystemLibrary.get_command_line())
+folder = Path(match[1] or match[2])
+events = folder / 'events.jsonl'
+deadline = time.monotonic() + 950
+offset = 0
+
+
+def stop(reason=None):
+    if reason:
+        (folder / 'pie-error.json').write_text(json.dumps(dict(error=reason)), encoding='utf8')
+    if levels.is_in_play_in_editor():
+        levels.editor_request_end_play()
+    u.EditorPythonScripting.set_keep_python_script_alive(False)
+    return False
+
+
+def tick(_):
+    global offset
+    try:
+        if time.monotonic() > deadline:
+            return stop("PIE timeout")
+        if not events.exists():
+            return True
+        with events.open('rb') as f:
+            f.seek(offset)
+            for line in f:
+                if not line.endswith(b'\n'):
+                    break
+                offset += len(line)
+                row = json.loads(line.decode('utf-8-sig'))
+                if row['event'] == 'world_failed':
+                    return stop(row['step'])
+                if row['event'] == 'blade_result':
+                    if row['result'] != 'PASS':
+                        return stop(row['failedStep'])
+                    if row['case'] == '2':
+                        return stop()
+        return True
+    except Exception:
+        return stop(traceback.format_exc())
+
+
+u.EditorPythonScripting.set_keep_python_script_alive(True)
+if levels.load_level('/Game/BossEncounter/Maps/L_BossMeadow'):
+    levels.editor_request_begin_play()
+    handle = u.register_ticker_callback(tick, .15)
+else:
+    stop("map_load")

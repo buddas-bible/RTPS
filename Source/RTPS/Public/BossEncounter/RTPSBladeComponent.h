@@ -26,6 +26,10 @@ public:
     bool BeginRush(ERTPSStrike Type, const FVector& Direction);
     void SampleRush(const FVector& Direction);
     void EndRush();
+    void Telegraph(ERTPSStrike Type, float Seconds);
+    void EndTelegraph();
+    void SetFlaming(bool bEnabled);
+    bool IsFlaming() const { return bFlaming; }
     bool bParryable = false;
     bool RequestLight();
     bool CanCancel() const;
@@ -54,6 +58,23 @@ public:
     UPROPERTY(BlueprintReadOnly, Category="Blade") bool bInterrupted = false;
 
 private:
+    friend struct FRTPSBladeFireProbe;
+    bool bFinishAfterSweep = false;
+    bool bFlaming = false;
+    int32 Activations = 0;
+    UPROPERTY() TObjectPtr<UAnimMontage> Tell;
+    UPROPERTY() TObjectPtr<class USoundBase> DrawSound;
+    UPROPERTY() TObjectPtr<class UMaterialInterface> EmberMaterial;
+    UPROPERTY() TObjectPtr<class UMaterialInterface> Fissures;
+    UPROPERTY() TObjectPtr<class URTPSBladeEmbers> Embers;
+    TSet<FIntPoint> HeatCells;
+    int32 Ignitions = 0, BurningPieces = 0, Scrapes = 0;
+    FVector LastSpark = FVector::ZeroVector;
+    void BeginTrace();
+    void Heat(FVector Position, bool bGround);
+    bool GroundAt(FVector Point, FVector& Surface) const;
+    void SweepTip(const FRTPSBladePath& Tip);
+    FRotator DragRotation(FVector Direction, float Pull) const;
     bool bRushing = false;
     FQuat GripRotation = FQuat::Identity;
     bool bEquipped = true;

@@ -17,6 +17,8 @@
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInterface.h"
 #include "NiagaraSystem.h"
+#include "Sound/SoundBase.h"
+#include "BossEncounter/RTPSBladeEmbers.h"
 #include "UObject/ConstructorHelpers.h"
 
 URTPSBladeComponent::URTPSBladeComponent(const FObjectInitializer& ObjectInitializer)
@@ -32,6 +34,12 @@ URTPSBladeComponent::URTPSBladeComponent(const FObjectInitializer& ObjectInitial
     Pieces = FX.Object;
     static ConstructorHelpers::FObjectFinder<UMaterialInterface> Steel(TEXT("/Game/BossEncounter/Materials/M_Blade"));
     SetMaterial(0, Steel.Object);
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> HeatFX(TEXT("/Game/BossEncounter/Materials/M_KnightEmber"));
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> ArmorFX(TEXT("/Game/BossEncounter/Materials/M_AshFissures"));
+    static ConstructorHelpers::FObjectFinder<USoundBase> Cue(TEXT("/Game/BossEncounter/Audio/S_KnightDraw"));
+    EmberMaterial=HeatFX.Object;
+    Fissures=ArmorFX.Object;
+    DrawSound=Cue.Object;
     using E = ERTPSStrike;
     const auto AddClip = [this](E Key, const TCHAR* Path)
     {
@@ -131,6 +139,7 @@ bool URTPSBladeComponent::StartSwing(ERTPSStrike Type)
     PressurePoint = PressureDirection = FVector::ZeroVector;
     if (bHeavy) State->bInCombat = true;
     AttackId = ++State->LastAttackId;
+    BeginTrace();
     HitTargets.Reset();
     Samples = Contacts = DamageEvents = GrassRoots = GrassPieces = 0;
     FirstRoot = LastTip = FVector::ZeroVector;
@@ -155,6 +164,7 @@ bool URTPSBladeComponent::BeginRush(ERTPSStrike Type, const FVector& Direction)
     if (!State || State->bTransitioning || bAttacking || !Owner->Combat->SpendStamina(RTPSStrike::Get(Type).Cost)) return false;
     Strike=Type;
     AttackId=++State->LastAttackId;
+    BeginTrace();
     bCounter=bInterrupted=false;
     bRushing=bAttacking=true;
     HitTargets.Reset();
@@ -163,7 +173,7 @@ bool URTPSBladeComponent::BeginRush(ERTPSStrike Type, const FVector& Direction)
     GripRotation=GetRelativeRotation().Quaternion();
     if (Type!=ERTPSStrike::Shoulder)
     {
-        SetWorldRotation((Type==ERTPSStrike::Thrust ? Direction : -Direction-FVector::UpVector*1.3).Rotation());
+        SetWorldRotation(Type==ERTPSStrike::Thrust ? Direction.Rotation() : DragRotation(Direction,0));
         PreviousEdge=GetComponentTransform();
     }
     StartPose=Owner->GetActorTransform();
@@ -177,8 +187,7 @@ void URTPSBladeComponent::SampleRush(const FVector& Direction)
     if (Strike==ERTPSStrike::DragRush)
     {
         const float Pull=FMath::SmoothStep(.50f,.78f,LastPosition);
-        Aim.Yaw+=180.f*(1-Pull);
-        Aim.Pitch=-52.f*(1-Pull);
+        Aim=DragRotation(Direction,Pull);
     }
     SetWorldRotation(Aim);
     if (FVector::DistSquared(GetComponentLocation(),PreviousEdge.GetLocation())>FMath::Square(110.f)) { Interrupt(); return; }
@@ -199,16 +208,26 @@ void URTPSBladeComponent::BlendOut(UAnimMontage* Clip, bool bWasInterrupted)
     // Montage_IsPlaying also returns false on a natural blend. Use the engine's reason.
     if (!bAttacking || Clip != Montage) return;
     Montage = nullptr;
+    // A long frame can advance the montage past the entire hit window before
+    // TG_PostPhysics. Only a natural blend is allowed to drain missing samples.
+    if (!bWasInterrupted && LastPosition < RTPSStrike::Get(Strike).Close)
+    {
+        bFinishAfterSweep=true;
+        SetComponentTickEnabled(true);
+        return;
+    }
     Finish(bWasInterrupted);
 }
 
 void URTPSBladeComponent::Interrupt()
 {
+    EndTelegraph();
     if (bAttacking) Finish(true);
 }
 
 void URTPSBladeComponent::Finish(bool bCancel)
 {
+    bFinishAfterSweep=false;
     if (bRushing) SetRelativeRotation(GripRotation);
     bRushing=false;
     bAttacking = false;
@@ -253,26 +272,29 @@ void URTPSBladeComponent::TickComponent(float Dt, ELevelTick TickType, FActorCom
     if (!bAttacking) return;
     auto* Owner = CastChecked<ARTPSCombatCharacter>(GetOwner());
     auto* Anim = Owner->GetMesh()->GetAnimInstance();
-    if (!Owner->Combat->CanAct() || !Anim || !Anim->Montage_IsPlaying(Montage) ||
+    if (!Owner->Combat->CanAct() || !Anim || (!bFinishAfterSweep && !Anim->Montage_IsPlaying(Montage)) ||
         FVector::DistSquared(Owner->GetActorLocation(), StartPose.GetLocation()) > FMath::Square(55.f) ||
         Owner->GetActorQuat().AngularDistance(StartPose.GetRotation()) > .65)
     {
         Interrupt();
         return;
     }
-    const float Position = Anim->Montage_GetPosition(Montage);
     const auto Spec = RTPSStrike::Get(Strike);
     const float Open = Spec.Open;
     const float Close = Spec.Close;
+    const float Position = bFinishAfterSweep ? Close : Anim->Montage_GetPosition(Montage);
     if (Position < LastPosition) { Interrupt(); return; }
     if (Position >= Open && LastPosition < Close)
     {
         if (!Samples) PreviousEdge = Sample(Open);
         TArray<FRTPSBladePath> Paths;
-        const int32 Count = FMath::RoundToInt((Close - Open) * 120.f);
-        while (Samples < Count && Open + (Samples + 1) / 120.f <= Position + UE_KINDA_SMALL_NUMBER)
+        const int32 Count = FMath::CeilToInt((Close - Open) * 120.f - UE_KINDA_SMALL_NUMBER);
+        while (Samples < Count)
         {
-            const FTransform Edge = Sample(Open + (++Samples) / 120.f);
+            const float Time=FMath::Min(Close,Open+(Samples+1)/120.f);
+            if (Time>Position+UE_KINDA_SMALL_NUMBER) break;
+            ++Samples;
+            const FTransform Edge = Sample(Time);
             Trace(PreviousEdge, Edge, Paths);
             PreviousEdge = Edge;
         }
@@ -286,18 +308,22 @@ void URTPSBladeComponent::TickComponent(float Dt, ELevelTick TickType, FActorCom
         if (!Paths.IsEmpty()) Resolve(Paths);
     }
     LastPosition = Position;
+    if (bFinishAfterSweep) Finish(false);
 }
 
 void URTPSBladeComponent::Trace(const FTransform& From, const FTransform& To, TArray<FRTPSBladePath>& Paths)
 {
     const int32 Steps = FMath::CeilToInt((Length - Guard) / HalfWidth);
     const float Scale = To.GetMaximumAxisScale();
+    const auto Window=RTPSStrike::Get(Strike);
+    const float SampleTime=bRushing ? LastPosition : FMath::Min(Window.Close,Window.Open+Samples/120.f);
     for (int32 I = 0; I <= Steps; ++I)
     {
         const FVector Point(FMath::Lerp(Guard, Length, float(I) / Steps), 0, 0);
-        Paths.Add({From.TransformPosition(Point), To.TransformPosition(Point), HalfWidth * Scale});
+        Paths.Add({From.TransformPosition(Point), To.TransformPosition(Point), HalfWidth * Scale, SampleTime});
     }
     LastTip = Paths.Last().End;
+    if (bFlaming) SweepTip(Paths.Last());
     ApplyPressure(Paths.Last().Start, LastTip);
 }
 
@@ -305,11 +331,10 @@ void URTPSBladeComponent::ApplyPressure(const FVector& From, const FVector& To)
 {
     const auto Spec = RTPSStrike::Get(Strike);
     // Stamp laterally at 30 Hz of clip time. A descending slam only stamps once,
-    // when the tip first comes within 32 cm of the ground beneath the attacker.
+    // when the tip first comes within 32 cm of the ground beneath the tip.
     if (Spec.bSlam ? (PressureCount > 0 || To.Z >= From.Z) : (Samples % 4 != 0)) return;
-    auto* Character = CastChecked<ARTPSCombatCharacter>(GetOwner());
-    const auto& Floor = Character->GetCharacterMovement()->CurrentFloor;
-    if (!Floor.IsWalkableFloor() || To.Z - Floor.HitResult.ImpactPoint.Z > (Spec.bSlam ? 32 : 95)) return;
+    FVector Ground;
+    if (!GroundAt(To,Ground) || To.Z-Ground.Z > (Spec.bSlam ? 32 : 95) || To.Z-Ground.Z < -45) return;
     auto* Hero = Cast<ARTPSHero>(UGameplayStatics::GetPlayerPawn(this, 0));
     if (!Hero || !Hero->GrassBend) return;
     const FVector Dir = Spec.bSlam ? FVector::ZeroVector : (To - From).GetSafeNormal2D();
@@ -349,13 +374,23 @@ void URTPSBladeComponent::Resolve(TConstArrayView<FRTPSBladePath> Paths)
             {
                 HitTargets.Add(Target);
                 Mode->QueueStrike(Owner, Target, AttackId);
+                if (!RTPSRuntimeTest::Directory().IsEmpty())
+                {
+                    const auto Window=RTPSStrike::Get(Strike);
+                    RTPSRuntimeTest::Emit(TEXT("blade_hit"),{{TEXT("attempt_id"),State->AttemptId.ToString()},
+                        {TEXT("attack_id"),LexToString(AttackId)},{TEXT("time"),LexToString(Path.SampleTime)},
+                        {TEXT("open"),LexToString(Window.Open)},{TEXT("close"),LexToString(Window.Close)}});
+                }
             }
         }
     }
 
     TArray<FRTPSGrassCutPiece> Cut;
     const int32 Spawned = RTPSGrassCut::Capture(*Owner, Pieces, Cut, SweepBounds.GetCenter(),
-        SweepBounds.GetExtent().Size2D() + Paths[0].Radius, Paths);
+        SweepBounds.GetExtent().Size2D() + Paths[0].Radius, Paths,
+        [this](FVector Root){ if (bFlaming) Heat(Root,false); });
+    for (const auto& Piece : Cut)
+        if (Piece.bIgnited && Piece.Fuel>0) ++BurningPieces;
     if (!Cut.IsEmpty() && GrassRoots == 0) FirstRoot = Cut[0].Stump[0];
     GrassRoots += Cut.Num();
     GrassPieces += Spawned;

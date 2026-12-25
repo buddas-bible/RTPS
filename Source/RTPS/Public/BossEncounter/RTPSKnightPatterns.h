@@ -77,6 +77,7 @@ public:
     UPROPERTY(BlueprintReadOnly) TObjectPtr<URTPSKnightEncounter> Definition;
 private:
     friend struct FRTPSPatternProbe;
+    friend struct FRTPSBladeFireProbe;
     UPROPERTY() TObjectPtr<ARTPSAshKnight> Knight;
     UPROPERTY() TObjectPtr<ARTPSHero> Hero;
     UPROPERTY() TObjectPtr<ARTPSBossGameState> State;

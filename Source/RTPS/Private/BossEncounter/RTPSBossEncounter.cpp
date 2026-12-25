@@ -238,5 +238,7 @@ void ARTPSBossGameMode::PrepareEncounter()
     if (!RTPSRuntimeTest::Directory().IsEmpty()) RecordMeadowStart(*Hero, *Knight);
     extern void StartKnightPatternProbe(ARTPSBossGameMode&);
     StartKnightPatternProbe(*this);
+    extern void StartBladeFireProbe(ARTPSBossGameMode&);
+    StartBladeFireProbe(*this);
 #endif
 }

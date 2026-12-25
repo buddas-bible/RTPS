@@ -188,7 +188,7 @@ int32 ARTPSCharacterPlayer::CaptureGrassCut()
 }
 
 int32 RTPSGrassCut::Capture(AActor& Owner, UNiagaraSystem* Effect, TArray<FRTPSGrassCutPiece>& LastGrassCut,
-	FVector Center, float Radius, TConstArrayView<FRTPSBladePath> Path)
+	FVector Center, float Radius, TConstArrayView<FRTPSBladePath> Path, TFunctionRef<void(FVector)> BeforeCellCut)
 {
 	LastGrassCut.Reset();
 	UWorld* World = Owner.GetWorld();
@@ -250,6 +250,8 @@ int32 RTPSGrassCut::Capture(AActor& Owner, UNiagaraSystem* Effect, TArray<FRTPSG
 			const FRTPSVegetationCell* Cell = CutCells.Find(CellKey);
 			if (!Cell)
 			{
+				// Snapshot only after the contacting weapon has heated this cell.
+				BeforeCellCut(Transform.GetLocation());
 				Cell = &CutCells.Add(CellKey, Grid->GetCellAtLocation(Transform.GetLocation()));
 			}
 			const float FuelFraction = 1.0f - Cell->BurnProgress;

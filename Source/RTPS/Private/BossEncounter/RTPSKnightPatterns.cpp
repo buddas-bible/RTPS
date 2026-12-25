@@ -107,6 +107,7 @@ void URTPSKnightPatternComponent::Start(int32 Index,const TCHAR* Reason)
     bPending=true;
     Knight->GetCharacterMovement()->StopMovementImmediately();
     Enter(ERTPSPatternState::Windup);
+    Knight->Blade->Telegraph(Current,Active.Windup);
     Record(TEXT("pattern_started"),Reason);
 }
 
@@ -125,6 +126,7 @@ void URTPSKnightPatternComponent::Cancel(const TCHAR* Reason)
 void URTPSKnightPatternComponent::Stop(const TCHAR* Reason)
 {
     Cancel(Reason);
+    Knight->Blade->SetFlaming(false);
     State->bTransitioning=false;
     Enter(ERTPSPatternState::Stopped);
 }
@@ -146,6 +148,7 @@ void URTPSKnightPatternComponent::FinishTransition()
     bCritical=Knight->Attributes->GetHealth()<=.20f*Knight->Attributes->GetMaxHealth();
     ++State->PhaseChanges;
     Previous=INDEX_NONE;
+    Knight->Blade->SetFlaming(true);
     State->OnPhaseChanged.Broadcast(2);
     Record(TEXT("phase_changed"),TEXT("first_half_health_crossing"));
     Gust(TEXT("transition"));
@@ -267,6 +270,7 @@ void URTPSKnightPatternComponent::Advance(float Dt)
             }
         }
         if (Age<Active.Windup) return;
+        Knight->Blade->EndTelegraph();
         if (Current==E::LeapSlam)
         {
             const float Speed=FMath::Clamp((LockedDistance-122.f)/.82f,0.f,630.f);

@@ -53,8 +53,10 @@ private:
     int32 BakePriority = 0;
 
 #if WITH_EDITORONLY_DATA
+    // Baking needs a loaded editor landscape. PIE only needs BakedWeights and
+    // must not import a separate World Partition actor through this reference.
     UPROPERTY( EditInstanceOnly, Category = "Grass|Landscape" )
-    TObjectPtr<ALandscapeProxy> Landscape;
+    TSoftObjectPtr<ALandscapeProxy> Landscape;
 
     UPROPERTY( EditInstanceOnly, Category = "Grass|Landscape", meta = ( ClampMin = "100" ) )
     FVector2D BakeHalfExtent = FVector2D( 1600.0 );

@@ -16,6 +16,7 @@
 #include "Grass/RTPSGrassCut.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/CommandLine.h"
 #include "NiagaraSystem.h"
 #include "Sound/SoundBase.h"
 #include "BossEncounter/RTPSBladeEmbers.h"
@@ -395,7 +396,28 @@ void URTPSBladeComponent::Resolve(TConstArrayView<FRTPSBladePath> Paths)
     GrassRoots += Cut.Num();
     GrassPieces += Spawned;
     if (!Cut.IsEmpty() && !RTPSRuntimeTest::Directory().IsEmpty())
+    {
         RTPSRuntimeTest::Emit(TEXT("grass_cut"), {{TEXT("attempt_id"), State->AttemptId.ToString()},
             {TEXT("attack_id"), LexToString(AttackId)}, {TEXT("roots"), LexToString(Cut.Num())},
             {TEXT("pieces"), LexToString(Spawned)}});
+#if UE_BUILD_DEVELOPMENT
+        // Resolve batches depend on the frame, and Capture enumerates by spatial query,
+        // not time of contact. Keep all world roots at double round-trip precision.
+        if ((Strike == ERTPSStrike::Cleave || Strike == ERTPSStrike::FlameCleave) &&
+            FParse::Param(FCommandLine::Get(), TEXT("RTPSBladeFireTest")))
+        {
+            TArray<FString> Positions;
+            Positions.Reserve(Cut.Num());
+            for (const auto& Piece : Cut)
+            {
+                const FVector& P = Piece.Stump[0];
+                Positions.Add(FString::Printf(TEXT("%.17g,%.17g,%.17g"), P.X, P.Y, P.Z));
+            }
+            RTPSRuntimeTest::Emit(TEXT("blade_roots"), {
+                {TEXT("attempt_id"), State->AttemptId.ToString()}, {TEXT("attack_id"), LexToString(AttackId)},
+                {TEXT("strike"), UEnum::GetValueAsString(Strike)}, {TEXT("through_sample"), LexToString(Samples)},
+                {TEXT("count"), LexToString(Cut.Num())}, {TEXT("xyz_cm"), FString::Join(Positions, TEXT(";"))}});
+        }
+#endif
+    }
 }

@@ -12,6 +12,47 @@ $old = if (Test-Path $ini) {[regex]::Match([IO.File]::ReadAllText($ini),'(?m)^Pl
 function Write-BladeReport {
     $report | ConvertTo-Json -Depth 9 | Set-Content -LiteralPath $path -Encoding UTF8
 }
+
+function Get-CleaveRoots($attack, $events) {
+    $batches = @($events | Where-Object {
+        $_.event -eq 'blade_roots' -and $_.attempt_id -eq $attack.attempt_id -and
+        $_.attack_id -eq $attack.attack_id -and $_.strike -eq $attack.strike
+    })
+    $points = [Collections.Generic.List[string]]::new()
+    $previous = 0
+    foreach ($batch in $batches) {
+        $xyz = @($batch.xyz_cm -split ';')
+        $sample = [int]$batch.through_sample
+        if ($sample -le $previous -or $sample -gt [int]$attack.samples -or $xyz.Count -ne [int]$batch.count) {
+            throw "Invalid cut batch for $($attack.strike) at sample $sample"
+        }
+        foreach ($point in $xyz) {
+            if ($point -notmatch '^-?\d+(?:\.\d+)?(?:e[+-]?\d+)?(?:,-?\d+(?:\.\d+)?(?:e[+-]?\d+)?){2}$') {
+                throw "Invalid world coordinate for $($attack.strike)"
+            }
+            $points.Add($point)
+        }
+        $previous = $sample
+    }
+    if (!$points.Count -or $points.Count -ne [int]$attack.roots) {
+        throw "Incomplete coordinates for $($attack.strike): $($points.Count) of $($attack.roots)"
+    }
+    # Preserve multiplicity, even if two instances share a root. Never round or deduplicate.
+    $first = $points[0]
+    $points.Sort([StringComparer]::Ordinal)
+    [ordered]@{count=$points.Count;first=$first;batchSizes=@($batches | ForEach-Object { [int]$_.count })
+        throughSamples=@($batches.through_sample);xyz_cm=$points.ToArray()}
+}
+
+function Compare-CleaveRoots($cold, $hot, $events) {
+    $a = Get-CleaveRoots $cold $events
+    $b = Get-CleaveRoots $hot $events
+    $diff = @(Compare-Object -ReferenceObject $a.xyz_cm -DifferenceObject $b.xyz_cm -CaseSensitive)
+    [ordered]@{physical=$a;flaming=$b;firstMatches=($a.first -ceq $b.first);match=($diff.Count -eq 0)
+        physicalOnly=@($diff | Where-Object SideIndicator -eq '<=' | ForEach-Object InputObject)
+        flamingOnly=@($diff | Where-Object SideIndicator -eq '=>' | ForEach-Object InputObject)}
+}
+
 $step='launch'
 Write-Host $path
 Write-BladeReport
@@ -43,6 +84,9 @@ try {
     $report.lateFrame=@($rows | Where-Object event -eq 'blade_late_frame')
     $step='editor_exit'
     if ($child.ExitCode -ne 0) { throw "Editor exit $($child.ExitCode)" }
+    $step='meadow_dependencies'
+    $report.loadErrors=@(Select-String -LiteralPath (Join-Path $dir 'editor.log') -Pattern 'LoadErrors:.*(L_BossMeadow|981E1DE555941BC4)' | ForEach-Object { $_.Line })
+    if ($report.loadErrors.Count) {throw 'L_BossMeadow package dependencies failed to load'}
     $step='blade_materials'
     $report.materialErrors=@(Select-String -Path (Join-Path $dir 'editor.log') -Pattern 'Failed to compile.*(M_AshFissures|M_KnightEmber)|Failed to (find|load).*(M_AshFissures|M_KnightEmber|S_KnightDraw)' | ForEach-Object { $_.Line })
     if ($report.materialErrors.Count) {throw 'Blade or armor asset unavailable'}
@@ -62,10 +106,12 @@ try {
     $step='same_slash'
     $cold,$hot,$drag=$report.attacks[1..3]
     if ($report.attacks.Count -ne 4 -or $cold.strike -ne 'ERTPSStrike::Cleave' -or $hot.strike -ne 'ERTPSStrike::FlameCleave' -or
-        $cold.samples -ne '48' -or $cold.samples -ne $hot.samples -or $cold.roots -ne $hot.roots -or
-        $cold.phase -ne '1' -or $hot.phase -ne '2' -or $hot.root -ne $cold.root) {
-        throw 'The two cleaves did not reproduce the same cut'
+        $cold.samples -ne '48' -or $cold.samples -ne $hot.samples -or
+        $cold.phase -ne '1' -or $hot.phase -ne '2') {
+        throw 'Expected matching physical and flame cleave windows'
     }
+    $report.sameSlash=Compare-CleaveRoots $cold $hot $rows
+    if (!$report.sameSlash.match) {throw 'The cleaves cut different world roots'}
     $step='contact_window'
     foreach ($attack in $cold,$hot,$drag) {
         $hits=@($report.hits | Where-Object { $_.attempt_id -eq $attack.attempt_id -and $_.attack_id -eq $attack.attack_id })

@@ -109,7 +109,8 @@ bool ARTPSGrassLandscapeData::GetBakedWeights( FIntPoint Coordinates, FRTPSGrass
 int32 ARTPSGrassLandscapeData::BakeLandscapeWeights()
 {
 #if WITH_EDITOR
-    ALandscape* Actor = Landscape ? Landscape->GetLandscapeActor() : nullptr;
+    ALandscapeProxy* Proxy = Landscape.Get();
+    ALandscape* Actor = Proxy ? Proxy->GetLandscapeActor() : nullptr;
     ULandscapeInfo* Info = Actor ? Actor->GetLandscapeInfo() : nullptr;
     if( !Info )
     {
@@ -205,7 +206,8 @@ bool ARTPSGrassLandscapeData::PaintValidationWeights( FVector WorldCenter, uint8
     {
         return false;
     }
-    ALandscape* Actor = Landscape ? Landscape->GetLandscapeActor() : nullptr;
+    ALandscapeProxy* Proxy = Landscape.Get();
+    ALandscape* Actor = Proxy ? Proxy->GetLandscapeActor() : nullptr;
     ULandscapeInfo* Info = Actor ? Actor->GetLandscapeInfo() : nullptr;
     if( !Info || !Info->IsLandscapeEditableWorld() )
     {

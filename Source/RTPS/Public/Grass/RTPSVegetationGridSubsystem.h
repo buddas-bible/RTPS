@@ -160,6 +160,11 @@ public:
 
     bool IsBurnt( FVector WorldLocation ) const;
 
+    /** Query live fuel at a walkable surface, independent of the fire VFX and scorch mask. */
+    bool IsBurningAtSurface( FVector Surface, double HeightTolerance );
+
+    const FRTPSGrassStateCell* FindFireState( FIntPoint Cell ) const { return GrassState.FindCell( Cell ); }
+
 #pragma endregion
 
 public:

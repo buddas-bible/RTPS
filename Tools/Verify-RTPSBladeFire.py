@@ -1,4 +1,4 @@
-"""PIE lifecycle for B10. Gameplay and field checks run on the game thread."""
+"""PIE lifecycle for the B10 blade and B11 ground fire probes."""
 import json
 import re
 import time
@@ -7,6 +7,8 @@ from pathlib import Path
 import unreal as u
 
 levels = u.get_editor_subsystem(u.LevelEditorSubsystem)
+meadow = '-RTPSMeadowFireTest' in u.SystemLibrary.get_command_line()
+result_event, last_case = ('fire_result', '3') if meadow else ('blade_result', '2')
 match = re.search(r'-RTPSRuntimeTestDir=(?:"([^"]+)"|(\S+))', u.SystemLibrary.get_command_line())
 folder = Path(match[1] or match[2])
 events = folder / 'events.jsonl'
@@ -39,10 +41,10 @@ def tick(_):
                 row = json.loads(line.decode('utf-8-sig'))
                 if row['event'] == 'world_failed':
                     return stop(row['step'])
-                if row['event'] == 'blade_result':
+                if row['event'] == result_event:
                     if row['result'] != 'PASS':
                         return stop(row['failedStep'])
-                    if row['case'] == '2':
+                    if row['case'] == last_case:
                         return stop()
         return True
     except Exception:

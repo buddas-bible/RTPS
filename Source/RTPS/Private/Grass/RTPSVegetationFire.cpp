@@ -28,6 +28,19 @@ bool URTPSVegetationGridSubsystem::IsBurnt(FVector WorldLocation) const
 	return State && State->IsBurnt();
 }
 
+bool URTPSVegetationGridSubsystem::IsBurningAtSurface(FVector Surface, double HeightTolerance)
+{
+	const FIntPoint Cell = CellCoordinates(Surface);
+	if (!GrassFire.IsBurning(Cell)) return false;
+	const auto* Map = GrassMap.FindCell(Cell);
+	if (!Map || Map->Type == ERTPSGrassType::None || FMath::Abs(Map->GroundZ - Surface.Z) > HeightTolerance)
+		return false;
+
+	// Stumps can disappear between simulation updates. Read the current distribution.
+	const auto& Live = GetCachedGrassDistribution(Cell);
+	return Live.Fuel * (1.f - GrassFire.GetBurnProgress(Cell)) > FRTPSGrassFire::MinimumFuel;
+}
+
 bool URTPSVegetationGridSubsystem::TryIgniteCell(FVector WorldLocation)
 {
 	const FIntPoint Coordinates = CellCoordinates(WorldLocation);

@@ -240,5 +240,7 @@ void ARTPSBossGameMode::PrepareEncounter()
     StartKnightPatternProbe(*this);
     extern void StartBladeFireProbe(ARTPSBossGameMode&);
     StartBladeFireProbe(*this);
+    extern void StartMeadowFireProbe(ARTPSBossGameMode&);
+    StartMeadowFireProbe(*this);
 #endif
 }

@@ -228,6 +228,13 @@ public:
     virtual AActor* ChoosePlayerStart_Implementation(AController* Player) override;
     virtual void BeginPlay() override;
 
+    UPROPERTY(EditDefaultsOnly, Category="Meadow|Fire", meta=(ClampMin="0"))
+    float FireDamage = 5.f;
+    UPROPERTY(EditDefaultsOnly, Category="Meadow|Fire", meta=(ClampMin="0.05", Units="s"))
+    float FireInterval = .5f;
+    UPROPERTY(EditDefaultsOnly, Category="Meadow|Fire", meta=(ClampMin="0", Units="cm"))
+    float FireHeightTolerance = 20.f;
+
 private:
     friend struct FRTPSPatternProbe;
     struct FStrike
@@ -240,6 +247,9 @@ private:
         bool bParryable;
     };
     TArray<FStrike> Strikes;
+    void CheckFireContact(ARTPSCombatCharacter& Target, double& NextHit);
+    double NextHeroFireHit = 0;
+    double NextKnightFireHit = 0;
     bool bRestarting = false;
     void PrepareEncounter();
     FTimerHandle PrepareTimer;

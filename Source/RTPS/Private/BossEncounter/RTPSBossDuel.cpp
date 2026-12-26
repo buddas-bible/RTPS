@@ -2,6 +2,9 @@
 #include "BossEncounter/RTPSKnightPatterns.h"
 #include "BossEncounter/RTPSBladeComponent.h"
 #include "BossEncounter/RTPSCombatSystem.h"
+#include "BossEncounter/RTPSCombatAttributes.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "Grass/RTPSVegetationGridSubsystem.h"
 #include "Game/RTPSRuntimeTest.h"
 #include "Kismet/GameplayStatics.h"
 #include "Engine/World.h"
@@ -37,6 +40,33 @@ void ARTPSBossGameMode::CancelKnightStrikes()
     Strikes.RemoveAll([](const FStrike& Hit) { return Cast<ARTPSAshKnight>(Hit.Source.Get())!=nullptr; });
 }
 
+void ARTPSBossGameMode::CheckFireContact(ARTPSCombatCharacter& Target, double& NextHit)
+{
+    const double Now = GetWorld()->GetTimeSeconds();
+    if (Now < NextHit || FireDamage <= 0 || !Target.CanBeDamaged() || Target.Combat->IsInvulnerable()) return;
+    const auto* Movement = Target.GetCharacterMovement();
+    const auto& Floor = Movement->CurrentFloor;
+    if (!Movement->IsMovingOnGround() || !Floor.IsWalkableFloor()) return;
+
+    // Use the capsule centre in XY, not a sweep impact that can lie across a cell edge.
+    const FVector Feet = Movement->GetActorFeetLocation();
+    const FVector Surface(Feet.X, Feet.Y, Floor.HitResult.ImpactPoint.Z);
+    auto* Grid = GetWorld()->GetSubsystem<URTPSVegetationGridSubsystem>();
+    if (!Grid || FMath::Abs(Feet.Z - Surface.Z) > FireHeightTolerance ||
+        !Grid->IsBurningAtSurface(Surface, FireHeightTolerance)) return;
+
+    const float Before = Target.Attributes->GetHealth();
+    if (!Target.Combat->ApplyHit(nullptr, ERTPSDamageKind::Fire, FireDamage, 0.f)) return;
+    // One clock per combatant. Crossing cells or a long frame must not stack ticks.
+    NextHit = Now + FMath::Max(.05f, FireInterval);
+    if (!RTPSRuntimeTest::Directory().IsEmpty())
+        RTPSRuntimeTest::Emit(TEXT("meadow_fire_hit"), {
+            {TEXT("attempt_id"), GetGameState<ARTPSBossGameState>()->AttemptId.ToString()},
+            {TEXT("target"), Target.GetName()}, {TEXT("seconds"), LexToString(Now)},
+            {TEXT("cell"), Grid->CellCoordinates(Surface).ToString()},
+            {TEXT("before"), LexToString(Before)}, {TEXT("after"), LexToString(Target.Attributes->GetHealth())}});
+}
+
 void ARTPSBossGameMode::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
@@ -63,6 +93,13 @@ void ARTPSBossGameMode::Tick(float DeltaSeconds)
         }
     }
     Strikes.Reset();
+
+    if (State->bInCombat && !State->bLayoutEditing && !State->bTransitioning &&
+        !Hero->Combat->IsDead() && !Knight->Combat->IsDead())
+    {
+        CheckFireContact(*Hero, NextHeroFireHit);
+        CheckFireContact(*Knight, NextKnightFireHit);
+    }
 
     if (Hero->Combat->IsDead() || Knight->Combat->IsDead())
     {

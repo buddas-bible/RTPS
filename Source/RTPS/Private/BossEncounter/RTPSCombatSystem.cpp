@@ -194,7 +194,8 @@ bool URTPSCombatSystem::ApplyHit(ARTPSCombatCharacter* Source, ERTPSDamageKind K
     if (Before > Stats->GetHealth()) OnHealthDamage.Broadcast(Before - Stats->GetHealth());
     // A normal hit interrupts a committed hero action without inflicting a full poise break.
     // The knight has armor while swinging and is stopped by a parry or depleted poise.
-    if (Before > Stats->GetHealth() && CanAct() && GetAvatarActor()->IsA<ARTPSHero>())
+    const bool bGroundFire = !Source && Kind == ERTPSDamageKind::Fire;
+    if (!bGroundFire && Before > Stats->GetHealth() && CanAct() && GetAvatarActor()->IsA<ARTPSHero>())
         CastChecked<ARTPSCombatCharacter>(GetAvatarActor())->InterruptActions();
     if (!RTPSRuntimeTest::Directory().IsEmpty())
     {

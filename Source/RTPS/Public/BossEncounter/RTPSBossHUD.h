@@ -125,6 +125,14 @@ protected:
 private:
     friend struct FRTPSLayoutProbe;
     friend struct FRTPSHotbarProbe;
+    friend struct FRTPSInventoryProbe;
+    void ToggleBag();
+    FBox2D BagBox(int32 Index) const;
+    void BagClick(FVector2D Point);
+    int32 PaintBag(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
+    bool bBagOpen=false;
+    int32 BagSlot=0, BagAmount=1, MergeFrom=INDEX_NONE;
+    FString BagNotice;
     friend class ARTPSBossPlayerController;
     int32 SlotAt(FVector2D Point) const;
     FBox2D SlotBox(int32 Index) const;

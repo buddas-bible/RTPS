@@ -76,6 +76,24 @@ void URTPSBladeComponent::BeginPlay()
 bool URTPSBladeComponent::SetEquipped(bool bNewEquipped)
 {
     if (bAttacking) return false;
+    if (bNewEquipped==bEquipped) return true;
+    if (bNewEquipped)
+    {
+        auto* Hand=CastChecked<ARTPSCombatCharacter>(GetOwner())->GetMesh();
+        if (!AttachToComponent(Hand,FAttachmentTransformRules::KeepRelativeTransform,TEXT("hand_r"))) return false;
+        BuildSword();
+        AddTickPrerequisiteComponent(Hand);
+    }
+    else
+    {
+        Interrupt();
+        bQueuedLight=false;
+        HitTargets.Reset();
+        RemoveTickPrerequisiteComponent(GetAttachParent());
+        ClearAllMeshSections();
+        DetachFromComponent(FDetachmentTransformRules::KeepRelativeTransform);
+    }
+    SetComponentTickEnabled(false);
     bEquipped = bNewEquipped;
     SetVisibility(bEquipped);
     return true;

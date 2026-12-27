@@ -21,6 +21,7 @@ void URTPSBossHUDRoot::SetClickMode(bool bEnabled)
     if (bEnabled && (!H || !IsVisible() || H->bCharging || H->Combat->IsGuarding() ||
         !State || State->Result!=ERTPSDuelResult::Fighting)) return;
     bClickMode=bEnabled;
+    if (!bEnabled) bBagOpen=false;
     PC->FlushPressedKeys();
     PC->SetShowMouseCursor(bEnabled);
     PC->SetIgnoreMoveInput(bEnabled);

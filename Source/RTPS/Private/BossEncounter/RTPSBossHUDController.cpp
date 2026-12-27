@@ -1,9 +1,11 @@
 #include "BossEncounter/RTPSBossEncounter.h"
+#include "BossEncounter/RTPSMeadowInventory.h"
 
 #include "BossEncounter/RTPSBossHUD.h"
 #include "Components/InputComponent.h"
 #include "Dom/JsonObject.h"
 #include "Engine/World.h"
+#include "Engine/GameInstance.h"
 #include "Game/RTPSRuntimeTest.h"
 #include "Serialization/JsonSerializer.h"
 
@@ -23,6 +25,8 @@ void ARTPSBossPlayerController::SetupInputComponent()
 void ARTPSBossPlayerController::InitializeMeadowHUD(ARTPSHero& Hero, ARTPSAshKnight& Knight)
 {
     if (!IsLocalController() || HUDModel) return;
+    Inventory=GetGameInstance()->GetSubsystem<URTPSMeadowInventory>();
+    Inventory->Enter(*this);
     HUDModel = NewObject<URTPSBossHUDModel>(this);
     HUDModel->Start(*this, Hero, Knight);
     RebuildMeadowHUD();
@@ -34,8 +38,15 @@ void ARTPSBossPlayerController::InitializeMeadowHUD(ARTPSHero& Hero, ARTPSAshKni
     {
         StartMeadowLayoutProbe(*this);
         StartMeadowHotbarProbe(*this);
+        extern void StartMeadowInventoryProbe(ARTPSBossPlayerController&);
+        StartMeadowInventoryProbe(*this);
     }
 #endif
+}
+
+void ARTPSBossPlayerController::RefreshInventory()
+{
+    if (HUDModel && Inventory) HUDModel->Loadout(!Inventory->Bag().MainHand.IsNone(),Inventory->Potions());
 }
 
 void ARTPSBossPlayerController::RebuildMeadowHUD()

@@ -1,4 +1,5 @@
 #include "BossEncounter/RTPSBossEncounter.h"
+#include "BossEncounter/RTPSMeadowInventory.h"
 #include "BossEncounter/RTPSBossHUD.h"
 #include "BossEncounter/RTPSBladeComponent.h"
 #include "BossEncounter/RTPSCombatSystem.h"
@@ -23,16 +24,22 @@ EMeadowReject FMeadowActions::Check(const ARTPSBossPlayerController& PC, Action 
 {
     const auto* H = Cast<ARTPSHero>(PC.GetPawn());
     const auto* State = PC.GetWorld()->GetGameState<ARTPSBossGameState>();
-    if (!H || !State || !State->bEncounterReady || State->Result!=ERTPSDuelResult::Fighting) return Reject::Busy;
+    if (!H || !State || !PC.Inventory || State->bTransitioning || !State->bEncounterReady || State->Result!=ERTPSDuelResult::Fighting) return Reject::Busy;
     if (State->bLayoutEditing) return Reject::Focus;
     if (A==Action::Empty) return Reject::Empty;
     if (A==Action::Lock) return PC.LockTarget.IsValid() || PC.InRange(State->AshKnight) ? Reject::None : Reject::Target;
+    if (A==Action::Potion && !PC.Inventory->Potions()) return Reject::Depleted;
     if (Remaining(A,PC.GetWorld()->GetTimeSeconds())>0) return Reject::Cooldown;
-    if (A==Action::Potion && !Potions) return Reject::Depleted;
     if (!H->CanStartAction() || H->bCharging || H->Combat->IsGuarding() ||
         (H->Blade->bAttacking && (A!=Action::Light || H->Blade->bQueuedLight ||
         !RTPSStrike::CanChain(H->Blade->Strike,H->Blade->LastPosition)))) return Reject::Busy;
-    if (A==Action::Sword) return Reject::None;
+    if ((A==Action::Sword || A==Action::Potion) && !PC.Inventory->CanEdit(PC)) return Reject::Busy;
+    if (A==Action::Sword)
+    {
+        const auto& Bag=PC.Inventory->Bag();
+        if (Bag.MainHand.IsNone()) return Bag.Count(FMeadowItem::Sword.Id) ? Reject::None : Reject::Weapon;
+        return Bag.Slots.ContainsByPredicate([](const FMeadowStack& S){ return S.Empty(); }) ? Reject::None : Reject::Busy;
+    }
     if (A==Action::Potion) return H->Attributes->GetHealth()>=H->Attributes->GetMaxHealth() ? Reject::Full : Reject::None;
     if (!H->Blade->IsEquipped()) return Reject::Weapon;
     const auto Strike = IsSpin(A) ? ERTPSStrike::Spin : A==Action::Heavy ? ERTPSStrike::Heavy : ERTPSStrike::Light;
@@ -41,7 +48,7 @@ EMeadowReject FMeadowActions::Check(const ARTPSBossPlayerController& PC, Action 
     return Reject::None;
 }
 
-EMeadowReject FMeadowActions::Run(ARTPSBossPlayerController& PC, Action A)
+EMeadowReject FMeadowActions::Run(ARTPSBossPlayerController& PC, Action A, int32 Slot)
 {
     ++Requests;
     Last = Check(PC,A);
@@ -53,12 +60,10 @@ EMeadowReject FMeadowActions::Run(ARTPSBossPlayerController& PC, Action A)
     {
         if (A==Action::Potion)
         {
-            if (!H->Combat->Restore(40,0)) return Last=Reject::Full;
-            --Potions;
+            if (!PC.Inventory->Drink(PC,Slot)) return Last=Reject::Busy;
             PotionReady = Now+5.;
         }
-        else if (!H->Blade->SetEquipped(!H->Blade->IsEquipped())) return Last=Reject::Busy;
-        if (PC.HUDModel) PC.HUDModel->Loadout(H->Blade->IsEquipped(),Potions);
+        else if (!PC.Inventory->ToggleSword(PC)) return Last=Reject::Busy;
     }
     else
     {
@@ -75,7 +80,7 @@ EMeadowReject FMeadowActions::Run(ARTPSBossPlayerController& PC, Action A)
 
 bool ARTPSBossPlayerController::IsDirectKey(FKey Key) const
 {
-    if (Key==EKeys::Tab || Key==EKeys::K || Key==EKeys::H) return true;
+    if (Key==EKeys::Tab || Key==EKeys::K || Key==EKeys::I || Key==EKeys::G || Key==EKeys::H) return true;
     const auto* H = Cast<ARTPSHero>(GetPawn());
     bool Used = false;
     if (H && H->GameplayContext)
@@ -95,9 +100,19 @@ bool ARTPSBossPlayerController::InputKey(const FInputKeyEventArgs& Params)
     if (!MeadowHUD) return Super::InputKey(Params);
     const FKey Key = Params.Key;
     const bool Press = Params.Event==IE_Pressed;
+    if (!MeadowHUD->IsEditingLayout() && Key==EKeys::I)
+    {
+        if (Press) MeadowHUD->ToggleBag();
+        return true;
+    }
     if (MeadowHUD->IsEditingLayout() || MeadowHUD->IsClickMode())
     {
         if (Press && Key==EKeys::Tab && MeadowHUD->IsClickMode()) MeadowHUD->SetClickMode(false);
+        return true;
+    }
+    if (Key==EKeys::G && Inventory)
+    {
+        if (Press) Inventory->Pickup(*this,Inventory->Nearest(*this));
         return true;
     }
     if (Key==EKeys::Tab)

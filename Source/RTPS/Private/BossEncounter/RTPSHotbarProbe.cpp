@@ -1,6 +1,7 @@
 #if UE_BUILD_DEVELOPMENT
 #include "BossEncounter/RTPSBossHUD.h"
 #include "BossEncounter/RTPSBossEncounter.h"
+#include "BossEncounter/RTPSMeadowInventory.h"
 #include "BossEncounter/RTPSBladeComponent.h"
 #include "BossEncounter/RTPSCombatAttributes.h"
 #include "BossEncounter/RTPSCombatSystem.h"
@@ -190,9 +191,12 @@ struct FRTPSHotbarProbe
             B08_TEST("reequip",Hero->Blade->IsEquipped() && Hero->Blade->IsVisible() && !UI.bClickMode);
             B08_TEST("damage",Hero->Combat->ApplyHit(State->AshKnight,ERTPSDamageKind::Weapon,20,0));
             const float Before=Hero->Attributes->GetHealth();
+            // Both B08 processes now share the same B12 save, including consumed items.
+            const int32 InitialStock=Mode==TEXT("bar-edit") ? 3 : 2;
+            B08_TEST("potion_stock",PC.Inventory->Potions()==InitialStock);
             Tap(EKeys::Four);
-            B08_TEST("potion",Logic.Potions==2 && Hero->Attributes->GetHealth()>Before &&
-                UI.ReadElement(TEXT("Item")).Value==2 && Logic.Remaining(Act::Potion,Now)>0);
+            B08_TEST("potion",PC.Inventory->Potions()==InitialStock-1 && Hero->Attributes->GetHealth()>Before &&
+                UI.ReadElement(TEXT("Item")).Value==InitialStock-1 && Logic.Remaining(Act::Potion,Now)>0);
             const int32 Count=Logic.Requests;
             Send(EKeys::LeftShift,true); Tap(EKeys::One); Send(EKeys::LeftShift,false);
             B08_TEST("no_fallback",Count==Logic.Requests);
@@ -266,7 +270,7 @@ struct FRTPSHotbarProbe
             RTPSRuntimeTest::Emit(TEXT("layout_sample"),{{TEXT("mode"),Mode},
                 {TEXT("width"),LexToString(Pixels.X)},{TEXT("height"),LexToString(Pixels.Y)},
                 {TEXT("mapping"),Mapping},{TEXT("slots"),LexToString(Bar::Count)},
-                {TEXT("attacks"),LexToString(State->LastAttackId)},{TEXT("potions"),LexToString(Logic.Potions)}});
+                {TEXT("attacks"),LexToString(State->LastAttackId)},{TEXT("potions"),LexToString(PC.Inventory->Potions())}});
             Finish(PC,nullptr);
         }
         }

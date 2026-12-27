@@ -1,6 +1,7 @@
 #include "BossEncounter/RTPSBossHUD.h"
 
 #include "BossEncounter/RTPSBossEncounter.h"
+#include "BossEncounter/RTPSMeadowInventory.h"
 #include "BossEncounter/RTPSCombatAttributes.h"
 #include "BossEncounter/RTPSCombatSystem.h"
 #include "Grass/RTPSVegetationGridSubsystem.h"
@@ -48,7 +49,7 @@ void URTPSBossHUDModel::Start(ARTPSBossPlayerController& PC, ARTPSHero& Player, 
     Resources();
     Status();
     Lock(PC.LockTarget.IsValid());
-    Loadout(true, PC.Actions.Potions);
+    Loadout(!PC.Inventory->Bag().MainHand.IsNone(), PC.Inventory->Potions());
     Publish(TEXT("Hotbar1"),true);
     Publish(TEXT("Hotbar2"),true);
     PhaseChanged(State->BossPhase);

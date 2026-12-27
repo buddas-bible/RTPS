@@ -39,12 +39,11 @@ struct FMeadowHotbar
 // Owned by the controller, independent of layout changes and widget reconstruction.
 struct FMeadowActions
 {
-    int32 Potions = 3;
     double SpinReady = 0;
     double PotionReady = 0;
     EMeadowReject Last = EMeadowReject::None;
     int32 Requests = 0;
     double Remaining(EMeadowAction Action, double Now) const;
     EMeadowReject Check(const ARTPSBossPlayerController& PC, EMeadowAction Action) const;
-    EMeadowReject Run(ARTPSBossPlayerController& PC, EMeadowAction Action);
+    EMeadowReject Run(ARTPSBossPlayerController& PC, EMeadowAction Action, int32 Slot=INDEX_NONE);
 };

@@ -143,6 +143,8 @@ public:
     virtual void FlushPressedKeys() override;
     bool IsDirectKey(FKey Key) const;
     FMeadowActions Actions;
+    UPROPERTY(Transient) TObjectPtr<class URTPSMeadowInventory> Inventory;
+    void RefreshInventory();
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     virtual void UpdateRotation(float DeltaTime) override;
 

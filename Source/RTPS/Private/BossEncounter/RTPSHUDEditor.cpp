@@ -239,6 +239,11 @@ FReply URTPSBossHUDRoot::NativeOnMouseButtonDown(const FGeometry& Geo, const FPo
     const auto Point = Geo.AbsoluteToLocal(Event.GetScreenSpacePosition());
     if (bClickMode)
     {
+        if (bBagOpen)
+        {
+            if (Event.GetEffectingButton()==EKeys::LeftMouseButton) BagClick(Point);
+            return FReply::Handled();
+        }
         const int32 Index = SlotAt(Point);
         if (Index>=0 && Event.GetEffectingButton()==EKeys::LeftMouseButton) ActivateSlot(Index);
         return FReply::Handled();
@@ -280,6 +285,7 @@ FReply URTPSBossHUDRoot::NativeOnKeyDown(const FGeometry&, const FKeyEvent& Even
 {
     if (bClickMode)
     {
+        if (!Event.IsRepeat() && Event.GetKey()==EKeys::I) ToggleBag();
         if (!Event.IsRepeat() && (Event.GetKey()==EKeys::Tab || Event.GetKey()==EKeys::Escape)) SetClickMode(false);
         return FReply::Handled();
     }
@@ -309,7 +315,8 @@ int32 URTPSBossHUDRoot::NativePaint(const FPaintArgs& Args, const FGeometry& Geo
     FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle& Style, bool bEnabled) const
 {
     const int32 BaseLayer = PaintBars(Geo,Out,Super::NativePaint(Args,Geo,Cull,Out,Layer,Style,bEnabled));
-    if (!bEditing || Buttons.IsEmpty()) return BaseLayer;
+    if (!bEditing) return PaintBag(Geo,Out,BaseLayer);
+    if (Buttons.IsEmpty()) return BaseLayer;
     const auto Highlight = FLinearColor(.99f,.72f,.31f);
     const auto Border = FLinearColor(.62f,.88f,.86f,.62f);
     const auto Background = FLinearColor(.006f,.015f,.024f,.97f);

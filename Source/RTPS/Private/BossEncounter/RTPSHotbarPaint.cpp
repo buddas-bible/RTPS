@@ -1,5 +1,6 @@
 #include "BossEncounter/RTPSBossHUD.h"
 #include "BossEncounter/RTPSBossEncounter.h"
+#include "BossEncounter/RTPSMeadowInventory.h"
 #include "Components/CanvasPanel.h"
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
@@ -67,10 +68,10 @@ int32 URTPSBossHUDRoot::PaintBars(const FGeometry& Geo, FSlateWindowElementList&
             auto Key=B.Keys[I].Caption();
             Text(Key,C-FVector2D(0,14*S), (Key.Len()>5 ? 8 : 10)*S,Active ? BarGold : Aqua,3);
             FString Name=Bar::Caption(A);
-            if (A==Act::Potion) Name+=FString::Printf(TEXT(" %d"),PC->Actions.Potions);
+            if (A==Act::Potion) Name+=FString::Printf(TEXT(" %d"),PC->Inventory->Potions());
             if (A==Act::Sword) Name=TEXT("장착/해제");
             const double Left=PC->Actions.Remaining(A,Now);
-            if (!bEditing && Left>0) Name=FString::Printf(TEXT("%.1fs"),Left);
+            if (!bEditing && Left>0 && Result!=Reject::Depleted) Name=FString::Printf(TEXT("%.1fs"),Left);
             else if (!bEditing && Low) Name=Bar::Reason(Result);
             Text(Name,C+FVector2D(0,8*S), (Name.Len()>4 ? 8.5f : 10.f)*S,
                 Result==Reject::Busy || Result==Reject::Full ? FLinearColor(.48f,.48f,.46f) : Accent,3);
@@ -96,7 +97,7 @@ int32 URTPSBossHUDRoot::PaintBars(const FGeometry& Geo, FSlateWindowElementList&
             Text(Bar::Caption(DragAction),DragPoint,12,BarGold,8);
         }
     }
-    else if (bClickMode || (Now<MessageUntil && PC->Actions.Last!=Reject::None))
+    else if (!bBagOpen && (bClickMode || (Now<MessageUntil && PC->Actions.Last!=Reject::None)))
     {
         const auto Pos = FVector2D(View.X*.5,Safe.Min.Y+44);
         Fill({Pos-FVector2D(156,18),Pos+FVector2D(156,18)},BarInk,4);

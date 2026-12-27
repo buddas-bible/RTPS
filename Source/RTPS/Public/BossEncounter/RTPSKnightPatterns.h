@@ -67,6 +67,7 @@ public:
     void Advance(float Dt);
     void Stop(const TCHAR* Reason);
     void FinishTransition();
+    float MinimumHealth() const { return LowestHP; }
     UPROPERTY(BlueprintReadOnly) ERTPSPatternState Stage = ERTPSPatternState::Waiting;
     UPROPERTY(BlueprintReadOnly) ERTPSStrike Current = ERTPSStrike::Cleave;
     UPROPERTY(BlueprintReadOnly) bool bTargetLocked = false;
@@ -77,6 +78,7 @@ public:
     UPROPERTY(BlueprintReadOnly) TObjectPtr<URTPSKnightEncounter> Definition;
 private:
     friend struct FRTPSPatternProbe;
+    friend class URTPSMeadowDirector;
     friend struct FRTPSBladeFireProbe;
     UPROPERTY() TObjectPtr<ARTPSAshKnight> Knight;
     UPROPERTY() TObjectPtr<ARTPSHero> Hero;

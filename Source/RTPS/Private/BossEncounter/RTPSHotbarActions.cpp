@@ -1,5 +1,6 @@
 #include "BossEncounter/RTPSBossEncounter.h"
 #include "BossEncounter/RTPSMeadowInventory.h"
+#include "BossEncounter/RTPSMeadowDirector.h"
 #include "BossEncounter/RTPSBossHUD.h"
 #include "BossEncounter/RTPSBladeComponent.h"
 #include "BossEncounter/RTPSCombatSystem.h"
@@ -100,6 +101,12 @@ bool ARTPSBossPlayerController::InputKey(const FInputKeyEventArgs& Params)
     if (!MeadowHUD) return Super::InputKey(Params);
     const FKey Key = Params.Key;
     const bool Press = Params.Event==IE_Pressed;
+    if (const auto* State=GetWorld()->GetGameState<ARTPSBossGameState>(); State && State->bTransitioning)
+    {
+        if (Press && Key==EKeys::Enter)
+            if (auto* Mode=GetWorld()->GetAuthGameMode<ARTPSBossGameMode>()) Mode->Director->Skip();
+        return true;
+    }
     if (!MeadowHUD->IsEditingLayout() && Key==EKeys::I)
     {
         if (Press) MeadowHUD->ToggleBag();

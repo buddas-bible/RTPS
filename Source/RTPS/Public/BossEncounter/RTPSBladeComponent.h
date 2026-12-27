@@ -59,6 +59,8 @@ public:
 
 private:
     friend struct FRTPSBladeFireProbe;
+    friend class URTPSMeadowDirector;
+    friend struct FRTPSDirectionProbe;
     bool bFinishAfterSweep = false;
     bool bFlaming = false;
     int32 Activations = 0;

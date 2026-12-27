@@ -1,4 +1,5 @@
 #include "BossEncounter/RTPSKnightPatterns.h"
+#include "BossEncounter/RTPSMeadowDirector.h"
 #include "BossEncounter/RTPSBossEncounter.h"
 #include "BossEncounter/RTPSCombatSystem.h"
 #include "BossEncounter/RTPSCombatAttributes.h"
@@ -68,8 +69,7 @@ bool URTPSKnightPatternComponent::Initialize(ARTPSHero& Player, ARTPSBossGameSta
 
 void URTPSKnightPatternComponent::ObserveHealth(const FOnAttributeChangeData& Change)
 {
-    if (Change.NewValue>0)
-        LowestHP=FMath::Min(LowestHP,Change.NewValue/Knight->Attributes->GetMaxHealth());
+    LowestHP=FMath::Min(LowestHP,FMath::Max(0.f,Change.NewValue)/Knight->Attributes->GetMaxHealth());
 }
 
 void URTPSKnightPatternComponent::Record(const TCHAR* Event, const TCHAR* Reason)
@@ -151,7 +151,8 @@ void URTPSKnightPatternComponent::FinishTransition()
     Knight->Blade->SetFlaming(true);
     State->OnPhaseChanged.Broadcast(2);
     Record(TEXT("phase_changed"),TEXT("first_half_health_crossing"));
-    Gust(TEXT("transition"));
+    // The cinematic already applied the one-shot pressure pulse.
+    NextGust=GetWorld()->GetTimeSeconds()+(bCritical ? Definition->CriticalGustSeconds : Definition->GustSeconds);
 }
 
 void URTPSKnightPatternComponent::Recover()
@@ -220,6 +221,8 @@ void URTPSKnightPatternComponent::Advance(float Dt)
     const float Health=Knight->Attributes->GetHealth()/Knight->Attributes->GetMaxHealth();
     if (!State->bInCombat && Range>Definition->EngageCm && LowestHP>=1) return;
     State->bInCombat=true;
+    auto* Director=GetWorld()->GetAuthGameMode<ARTPSBossGameMode>()->Director.Get();
+    if (Director->Meet()) return;
 
     // Called after this frame's damage and death arbitration, never in a GAS callback.
     if (State->BossPhase==1 && LowestHP<=.5f)
@@ -227,7 +230,7 @@ void URTPSKnightPatternComponent::Advance(float Dt)
         State->bTransitioning=true;
         Cancel(TEXT("phase_transition"));
         Hero->InterruptActions();
-        FinishTransition(); // B13 will call this from the sequence completion or skip.
+        Director->Ignite();
         return;
     }
     const bool Critical=State->BossPhase==2 && Health<=.20f;

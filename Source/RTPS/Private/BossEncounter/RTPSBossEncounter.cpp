@@ -1,4 +1,5 @@
 #include "BossEncounter/RTPSBossEncounter.h"
+#include "BossEncounter/RTPSMeadowDirector.h"
 #include "BossEncounter/RTPSKnightPatterns.h"
 
 #include "Animation/AnimInstance.h"
@@ -161,6 +162,7 @@ ARTPSBossGameMode::ARTPSBossGameMode()
     PrimaryActorTick.bCanEverTick = true;
     PrimaryActorTick.bStartWithTickEnabled = true;
     PrimaryActorTick.TickGroup = TG_PostUpdateWork;
+    Director=CreateDefaultSubobject<URTPSMeadowDirector>(TEXT("EnvironmentDirector"));
     HUDClass = ARTPSDuelHUD::StaticClass();
     DefaultPawnClass = ARTPSHero::StaticClass();
     PlayerControllerClass = ARTPSBossPlayerController::StaticClass();
@@ -233,6 +235,7 @@ void ARTPSBossGameMode::PrepareEncounter()
     }
     State->bEncounterReady = true;
     PC->InitializeMeadowHUD(*Hero, *Knight);
+    Director->Initialize(*PC,*Hero,*State);
     UE_LOG(LogTemp, Display, TEXT("[BossMeadow] Ready in %s"), *World->GetMapName());
 #if UE_BUILD_DEVELOPMENT
     if (!RTPSRuntimeTest::Directory().IsEmpty()) RecordMeadowStart(*Hero, *Knight);

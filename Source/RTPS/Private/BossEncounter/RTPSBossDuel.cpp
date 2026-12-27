@@ -1,4 +1,5 @@
 #include "BossEncounter/RTPSBossEncounter.h"
+#include "BossEncounter/RTPSMeadowDirector.h"
 #include "BossEncounter/RTPSKnightPatterns.h"
 #include "BossEncounter/RTPSBladeComponent.h"
 #include "BossEncounter/RTPSCombatSystem.h"
@@ -14,7 +15,15 @@ void ARTPSDuelHUD::DrawHUD()
 {
     Super::DrawHUD();
     const auto* State = GetWorld()->GetGameState<ARTPSBossGameState>();
-    if (!Canvas || !State || State->Result == ERTPSDuelResult::Fighting) return;
+    if (!Canvas || !State) return;
+    if (State->bTransitioning)
+    {
+        DrawRect(FLinearColor::Black,0,0,Canvas->SizeX,Canvas->SizeY*.055f);
+        DrawRect(FLinearColor::Black,0,Canvas->SizeY*.945f,Canvas->SizeX,Canvas->SizeY*.055f);
+        DrawText(TEXT("[ Enter ]   Skip"),FLinearColor::White,Canvas->SizeX*.84f,Canvas->SizeY*.96f);
+        return;
+    }
+    if (State->Result == ERTPSDuelResult::Fighting) return;
     const bool Won = State->Result == ERTPSDuelResult::Victory;
     const float Y = Canvas->SizeY * .36f;
     const float Scale = FMath::Clamp(Canvas->SizeY / 900.f, .65f, 2.f);
@@ -71,7 +80,7 @@ void ARTPSBossGameMode::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
     auto* State = GetGameState<ARTPSBossGameState>();
-    if (!State || !State->bEncounterReady || State->Result != ERTPSDuelResult::Fighting) return;
+    if (!State || !State->bEncounterReady || State->bTransitioning || State->Result != ERTPSDuelResult::Fighting) return;
     auto* Hero = Cast<ARTPSHero>(UGameplayStatics::GetPlayerPawn(this, 0));
     auto* Knight = State->AshKnight.Get();
     if (!IsValid(Hero) || !IsValid(Knight)) return;
@@ -108,9 +117,10 @@ void ARTPSBossGameMode::Tick(float DeltaSeconds)
         State->bInCombat = false;
         Knight->Patterns->Stop(Lost ? TEXT("player_dead") : TEXT("knight_dead"));
         ++State->Decisions;
-        State->OnDuelEnded.Broadcast(!Lost);
+        if (Lost) State->OnDuelEnded.Broadcast(false);
         Hero->InterruptActions();
         Knight->InterruptActions();
+        if (!Lost) Director->Victory();
         RTPSRuntimeTest::Emit(TEXT("duel_end"), {{TEXT("attempt_id"), State->AttemptId.ToString()},
             {TEXT("result"), Lost ? TEXT("defeat") : TEXT("victory")}});
         return;
@@ -127,7 +137,7 @@ bool ARTPSAshKnight::Attack(bool bSmash)
 void ARTPSBossGameMode::Retry()
 {
     auto* State = GetGameState<ARTPSBossGameState>();
-    if (bRestarting || !State || State->Result == ERTPSDuelResult::Fighting) return;
+    if (bRestarting || !State || State->bTransitioning || State->Result == ERTPSDuelResult::Fighting) return;
     bRestarting = true;
     UGameplayStatics::OpenLevel(this, FName(*UGameplayStatics::GetCurrentLevelName(this, true)), true);
 }

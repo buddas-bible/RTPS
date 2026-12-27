@@ -1,4 +1,4 @@
-"""PIE lifecycle for the B10 blade, B11 ground fire and B12 inventory probes."""
+"""PIE lifecycle for the B10 blade, B11 ground fire B12 inventory and B13 direction probes."""
 import json
 import re
 import time
@@ -9,6 +9,8 @@ import unreal as u
 levels = u.get_editor_subsystem(u.LevelEditorSubsystem)
 meadow = '-RTPSMeadowFireTest' in u.SystemLibrary.get_command_line()
 result_event, last_case = ('fire_result', '3') if meadow else ('blade_result', '2')
+if '-RTPSDirectionTest' in u.SystemLibrary.get_command_line():
+    result_event, last_case = 'direction_result', '9'
 if '-RTPSInventoryTest=' in u.SystemLibrary.get_command_line():
     result_event = 'inventory_result'
     last_case = 'restore' if '-RTPSInventoryTest=restore' in u.SystemLibrary.get_command_line() else 'retry'

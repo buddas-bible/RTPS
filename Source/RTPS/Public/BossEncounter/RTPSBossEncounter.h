@@ -223,6 +223,7 @@ class RTPS_API ARTPSBossGameMode : public AGameModeBase
     GENERATED_BODY()
 public:
     ARTPSBossGameMode();
+    UPROPERTY(VisibleAnywhere) TObjectPtr<class URTPSMeadowDirector> Director;
     virtual void Tick(float DeltaSeconds) override;
     void QueueStrike(ARTPSCombatCharacter* Source, ARTPSCombatCharacter* Target, int32 AttackId);
     void CancelKnightStrikes();

@@ -6,6 +6,7 @@
 #include "BossEncounter/RTPSCombatSystem.h"
 #include "BossEncounter/RTPSBladeComponent.h"
 #include "Engine/World.h"
+#include "Components/CapsuleComponent.h"
 #include "Game/RTPSRuntimeTest.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Misc/CommandLine.h"
@@ -130,6 +131,10 @@ struct FRTPSPatternProbe
                 return Finish(Mode,TEXT("late_tracking"));
             if (AI.Stage==S::Airborne && K->GetCharacterMovement()->IsFalling()) bSawFlight=true;
             if (AI.Stage!=S::Recovery) return;
+            // A final rush sweep can enter recovery after this frame's damage batch.
+            // Wait only for this strike, then still require exactly one application.
+            if (Mode.Strikes.ContainsByPredicate([K](const auto& Hit)
+                {return Hit.Source.Get()==K && Hit.AttackId==K->Blade->AttackId;})) return;
             VERIFY_AI("committed",bWasLocked && !K->Blade->bInterrupted && K->Blade->Strike==Cases[Index]);
             VERIFY_AI("single_damage",K->Blade->DamageEvents==1);
             if (AI.Current==E::Shoulder) { VERIFY_AI("shoulder_contact",K->Blade->Contacts==1); }
@@ -152,6 +157,18 @@ struct FRTPSPatternProbe
             return;
         case 5:
             if (AI.Stage!=S::Windup) return;
+            // Keep the first ground spark separate from the fixed pattern fixture.
+            // Otherwise every Place() teleports the knight back into its own fire.
+            {
+                FHitResult Floor;
+                const FVector P(50,-6750,0);
+                VERIFY_AI("bare_ground",Mode.GetWorld()->LineTraceSingleByObjectType(Floor,P+FVector(0,0,4000),
+                    P-FVector(0,0,2000),FCollisionObjectQueryParams(ECC_WorldStatic)));
+                const auto Saved=Origin;
+                Origin.SetLocation(Floor.ImpactPoint+FVector(0,0,K->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()+2));
+                Place(135);
+                Origin=Saved;
+            }
             VERIFY_AI("take_1",Damage(1));
             Step=6;
             return;
@@ -164,6 +181,7 @@ struct FRTPSPatternProbe
                 VERIFY_AI("phase_hud",PC && PC->MeadowHUD &&
                     PC->MeadowHUD->ReadElement(TEXT("Objective")).Text.Contains(TEXT("화염 대검")));
             }
+            Place(135);
             VERIFY_AI("restore",K->Combat->Restore(10,0));
             Step=7;
             return;
@@ -179,7 +197,9 @@ struct FRTPSPatternProbe
             return;
         case 9:
             H->Combat->Restore(100,0);
-            VERIFY_AI("critical_damage",Damage(29));
+            // B11 can also have dealt ground damage on the drag path. Cross
+            // the exact 20% boundary from the observed health with a GAS hit.
+            VERIFY_AI("critical_damage",HP()>20 && Damage(HP()-20));
             Before=AI.GustCount;
             Step=10;
             return;

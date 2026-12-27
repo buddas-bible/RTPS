@@ -15,7 +15,7 @@ public class RTPS : ModuleRules
         });
 
 		// Uncomment if you are using Slate UI
-		PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore", "Json", "Niagara", "PCG", "Landscape", "RenderCore" });
+		PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore", "Json", "Niagara", "PCG", "Landscape", "RenderCore", "LevelSequence", "MovieScene" });
 
 		if (Target.bBuildEditor)
 		{

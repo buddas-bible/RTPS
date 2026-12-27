@@ -1,4 +1,4 @@
-"""PIE lifecycle for the B10 blade, B11 ground fire B12 inventory and B13 direction probes."""
+"""PIE lifecycle for the B10 blade, B11 ground fire, B12 inventory, B13 direction and B14 reward probes."""
 import json
 import re
 import time
@@ -14,6 +14,10 @@ if '-RTPSDirectionTest' in u.SystemLibrary.get_command_line():
 if '-RTPSInventoryTest=' in u.SystemLibrary.get_command_line():
     result_event = 'inventory_result'
     last_case = 'restore' if '-RTPSInventoryTest=restore' in u.SystemLibrary.get_command_line() else 'retry'
+reward = re.search(r'-RTPSRewardTest=(play|claim|restore)', u.SystemLibrary.get_command_line())
+if reward:
+    result_event = 'reward_result'
+    last_case = 'pending' if reward[1] == 'play' else reward[1]
 match = re.search(r'-RTPSRuntimeTestDir=(?:"([^"]+)"|(\S+))', u.SystemLibrary.get_command_line())
 folder = Path(match[1] or match[2])
 events = folder / 'events.jsonl'

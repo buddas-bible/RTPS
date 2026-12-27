@@ -3,9 +3,11 @@
 const FMeadowItem FMeadowItem::Potion{TEXT("Potion"), TEXT("회복약"), 10, EMeadowGearSlot::None, 40, EMeadowItemIcon::Flask};
 const FMeadowItem FMeadowItem::Sword{TEXT("Sword"), TEXT("한손검"), 1, EMeadowGearSlot::MainHand, 0, EMeadowItemIcon::Blade};
 
+const FMeadowItem FMeadowItem::Seal{TEXT("AshSeal"), TEXT("잿빛 인장"), 99, EMeadowGearSlot::None, 0, EMeadowItemIcon::Seal};
+
 const FMeadowItem* FMeadowItem::Find(FName Id)
 {
-    return Id==Potion.Id ? &Potion : Id==Sword.Id ? &Sword : nullptr;
+    return Id==Potion.Id ? &Potion : Id==Sword.Id ? &Sword : Id==Seal.Id ? &Seal : nullptr;
 }
 
 bool FMeadowStack::Valid() const
@@ -95,6 +97,14 @@ bool URTPSMeadowSave::Valid() const
         (!Bag.MainHand.IsNone() && Bag.MainHand!=FMeadowItem::Sword.Id) || Field.Num()>256) return false;
     for (const auto& S:Bag.Slots) if (!S.Valid()) return false;
     TSet<FGuid> Keys;
+    for (const auto& R:Victories)
+    {
+        if (!R.Attempt.IsValid() || Keys.Contains(R.Attempt) || R.Loot.IsEmpty() ||
+            !FMath::IsFinite(R.Seconds) || R.Seconds<0 || !FMath::IsFinite(R.Damage) ||
+            R.Damage<0 || R.Dodges<0) return false;
+        for (const auto& S:R.Loot) if (!S.Valid() || S.Empty()) return false;
+        Keys.Add(R.Attempt);
+    }
     for (const auto& D:Field)
     {
         if (!D.Key.IsValid() || Keys.Contains(D.Key) || !D.Stack.Valid() ||

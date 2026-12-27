@@ -1,5 +1,6 @@
 #include "BossEncounter/RTPSBossEncounter.h"
 #include "BossEncounter/RTPSMeadowDirector.h"
+#include "BossEncounter/RTPSBossHUD.h"
 #include "BossEncounter/RTPSKnightPatterns.h"
 #include "BossEncounter/RTPSBladeComponent.h"
 #include "BossEncounter/RTPSCombatSystem.h"
@@ -23,20 +24,6 @@ void ARTPSDuelHUD::DrawHUD()
         DrawText(TEXT("[ Enter ]   Skip"),FLinearColor::White,Canvas->SizeX*.84f,Canvas->SizeY*.96f);
         return;
     }
-    if (State->Result == ERTPSDuelResult::Fighting) return;
-    const bool Won = State->Result == ERTPSDuelResult::Victory;
-    const float Y = Canvas->SizeY * .36f;
-    const float Scale = FMath::Clamp(Canvas->SizeY / 900.f, .65f, 2.f);
-    DrawRect(FLinearColor(.012f,.016f,.022f,.78f), 0, Y, Canvas->SizeX, 110 * Scale);
-    auto Center = [&](const FString& Label, float Offset, float Size, FLinearColor Color)
-    {
-        float W, H;
-        GetTextSize(Label, W, H, nullptr, Scale * Size);
-        DrawText(Label, Color, (Canvas->SizeX-W)*.5f, Y + Offset*Scale - H*.5f, nullptr, Scale*Size);
-    };
-    Center(Won ? TEXT("VICTORY") : TEXT("DEFEAT"), 39, 2.7f,
-        Won ? FLinearColor(1.f,.78f,.33f) : FLinearColor(1.f,.38f,.25f));
-    Center(TEXT("[ R ]   Retry"), 83, 1.35f, FLinearColor::White);
 }
 
 void ARTPSBossGameMode::QueueStrike(ARTPSCombatCharacter* Source, ARTPSCombatCharacter* Target, int32 AttackId)
@@ -85,6 +72,13 @@ void ARTPSBossGameMode::Tick(float DeltaSeconds)
     auto* Knight = State->AshKnight.Get();
     if (!IsValid(Hero) || !IsValid(Knight)) return;
 
+    if (State->bInCombat && State->CombatStart<0)
+    {
+        State->CombatStart=GetWorld()->GetTimeSeconds();
+        RTPSRuntimeTest::Emit(TEXT("combat_start"),{{TEXT("attempt_id"),State->AttemptId.ToString()},
+            {TEXT("seconds"),LexToString(State->CombatStart)}});
+    }
+
     // Reject stale hits before the batch, but retain simultaneous lethal trades inside the batch.
     if (Hero->Combat->IsDead() || Knight->Combat->IsDead() || State->bTransitioning) Strikes.Reset();
     else if (Knight->Combat->IsStaggered()) CancelKnightStrikes();
@@ -115,6 +109,24 @@ void ARTPSBossGameMode::Tick(float DeltaSeconds)
         const bool Lost = Hero->Combat->IsDead();
         State->Result = Lost ? ERTPSDuelResult::Defeat : ERTPSDuelResult::Victory;
         State->bInCombat = false;
+        auto& Summary=State->Summary;
+        const double End=GetWorld()->GetTimeSeconds();
+        Summary.Seconds=State->CombatStart<0 ? 0 : float(End-State->CombatStart);
+        auto* PC=CastChecked<ARTPSBossPlayerController>(Hero->GetController());
+        PC->Reviewing.Invalidate();
+        PC->bEnding=false;
+        PC->ClaimState=EMeadowClaim::Ready;
+        if (PC->MeadowHUD)
+        {
+            if (PC->MeadowHUD->IsClickMode()) PC->MeadowHUD->SetClickMode(false);
+            PC->MeadowHUD->SetVisibility(ESlateVisibility::HitTestInvisible);
+        }
+        // Settle before starting the skippable shot. Never award from a playback callback.
+        if (!Lost)
+        {
+            Summary.Loot={{FMeadowItem::Potion.Id,3},{FMeadowItem::Seal.Id,1}};
+            if (!PC->Inventory->RecordVictory(Summary)) PC->ClaimState=EMeadowClaim::SaveFailed;
+        }
         Knight->Patterns->Stop(Lost ? TEXT("player_dead") : TEXT("knight_dead"));
         ++State->Decisions;
         if (Lost) State->OnDuelEnded.Broadcast(false);
@@ -122,6 +134,7 @@ void ARTPSBossGameMode::Tick(float DeltaSeconds)
         Knight->InterruptActions();
         if (!Lost) Director->Victory();
         RTPSRuntimeTest::Emit(TEXT("duel_end"), {{TEXT("attempt_id"), State->AttemptId.ToString()},
+            {TEXT("seconds"),LexToString(End)},{TEXT("hero"),Hero->GetName()},
             {TEXT("result"), Lost ? TEXT("defeat") : TEXT("victory")}});
         return;
     }
@@ -138,6 +151,11 @@ void ARTPSBossGameMode::Retry()
 {
     auto* State = GetGameState<ARTPSBossGameState>();
     if (bRestarting || !State || State->bTransitioning || State->Result == ERTPSDuelResult::Fighting) return;
+    if (State->Result==ERTPSDuelResult::Victory)
+    {
+        auto* PC=CastChecked<ARTPSBossPlayerController>(UGameplayStatics::GetPlayerController(this,0));
+        if (!PC->Inventory->RecordVictory(State->Summary)) { PC->ClaimState=EMeadowClaim::SaveFailed; return; }
+    }
     bRestarting = true;
     UGameplayStatics::OpenLevel(this, FName(*UGameplayStatics::GetCurrentLevelName(this, true)), true);
 }

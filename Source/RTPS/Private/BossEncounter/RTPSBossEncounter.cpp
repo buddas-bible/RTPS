@@ -226,6 +226,11 @@ void ARTPSBossGameMode::PrepareEncounter()
     Knight->SetActorRotation((-Direction).Rotation());
     PC->SetControlRotation(FRotator(-7, Direction.Rotation().Yaw, 0));
     State->AttemptId = FGuid::NewGuid();
+    State->Summary.Attempt=State->AttemptId;
+    Hero->Combat->OnHealthDamage.AddWeakLambda(State,[State](float Damage)
+    {
+        if (State->Result==ERTPSDuelResult::Fighting) State->Summary.Damage+=Damage;
+    });
     State->AshKnight = Knight;
     if (!Knight->Patterns->Initialize(*Hero,*State))
     {

@@ -4,6 +4,7 @@
 #include "AbilitySystemInterface.h"
 #include "BossEncounter/RTPSStrike.h"
 #include "BossEncounter/RTPSHotbar.h"
+#include "BossEncounter/RTPSMeadowInventory.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/GameStateBase.h"
@@ -145,6 +146,12 @@ public:
     FMeadowActions Actions;
     UPROPERTY(Transient) TObjectPtr<class URTPSMeadowInventory> Inventory;
     void RefreshInventory();
+    void ShowEnding(FGuid Id);
+    bool ResultInput(FKey Key, bool bPress);
+    const FMeadowResult* ActiveResult() const;
+    FGuid Reviewing;
+    EMeadowClaim ClaimState = EMeadowClaim::Ready;
+    bool bEnding = false;
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     virtual void UpdateRotation(float DeltaTime) override;
 
@@ -192,6 +199,8 @@ public:
     bool bEncounterReady = false;
     bool bLayoutEditing = false;
     bool bInCombat = false;
+    FMeadowResult Summary;
+    double CombatStart = -1;
     UPROPERTY(BlueprintReadOnly,Category="Encounter") int32 BossPhase = 1;
     UPROPERTY(BlueprintReadOnly,Category="Encounter") int32 PhaseChanges = 0;
     UPROPERTY(BlueprintReadOnly,Category="Encounter") bool bTransitioning = false;

@@ -104,6 +104,10 @@ public:
     bool Hotkey(FMeadowKey Key);
     EMeadowReject ActivateSlot(int32 Index);
     void UpdateLayout();
+#if UE_BUILD_DEVELOPMENT
+    mutable FGuid PaintedAttempt;
+    mutable bool bPaintedEnding=false;
+#endif
     virtual FReply NativeOnMouseButtonDown(const FGeometry& Geo, const FPointerEvent& Event) override;
     virtual FReply NativeOnMouseButtonUp(const FGeometry& Geo, const FPointerEvent& Event) override;
     virtual FReply NativeOnMouseMove(const FGeometry& Geo, const FPointerEvent& Event) override;

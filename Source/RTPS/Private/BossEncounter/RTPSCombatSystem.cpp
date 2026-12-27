@@ -119,6 +119,10 @@ bool URTPSCombatSystem::ReceiveStrike(ARTPSCombatCharacter& Source, ERTPSStrike 
     LastDefense = RTPSStrike::Defend(IsInvulnerable(), Hero && Hero->bRolling, DefenseAge,
         IsGuarding(), Facing, DefenseAge, bParryable, Stats->GetStamina());
     ++ResolvedStrikes;
+    if (Hero && Source.IsA<ARTPSAshKnight>() &&
+        (LastDefense==ERTPSDefense::PerfectDodge || LastDefense==ERTPSDefense::Dodge))
+        if (auto* State=GetWorld()->GetGameState<ARTPSBossGameState>(); State && State->Result==ERTPSDuelResult::Fighting)
+            ++State->Summary.Dodges;
     if (!RTPSRuntimeTest::Directory().IsEmpty())
     {
         const auto* State = GetWorld()->GetGameState<ARTPSBossGameState>();

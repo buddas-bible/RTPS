@@ -107,6 +107,7 @@ bool ARTPSBossPlayerController::InputKey(const FInputKeyEventArgs& Params)
             if (auto* Mode=GetWorld()->GetAuthGameMode<ARTPSBossGameMode>()) Mode->Director->Skip();
         return true;
     }
+    if (ResultInput(Key,Press)) return true;
     if (!MeadowHUD->IsEditingLayout() && Key==EKeys::I)
     {
         if (Press) MeadowHUD->ToggleBag();

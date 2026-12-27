@@ -9,7 +9,7 @@
 class ARTPSBossPlayerController;
 
 enum class EMeadowGearSlot : uint8 { None, MainHand };
-enum class EMeadowItemIcon : uint8 { Flask, Blade };
+enum class EMeadowItemIcon : uint8 { Flask, Blade, Seal };
 struct FMeadowItem
 {
     FName Id;
@@ -20,6 +20,7 @@ struct FMeadowItem
     EMeadowItemIcon Icon;
     static const FMeadowItem Potion;
     static const FMeadowItem Sword;
+    static const FMeadowItem Seal;
     static const FMeadowItem* Find(FName Id);
 };
 
@@ -58,6 +59,21 @@ struct FMeadowDrop
     UPROPERTY() FVector Location = FVector::ZeroVector;
 };
 
+// Victory contents and their receipt live in the same snapshot as the bag.
+USTRUCT()
+struct FMeadowResult
+{
+    GENERATED_BODY()
+    UPROPERTY() FGuid Attempt;
+    UPROPERTY() float Seconds = 0;
+    UPROPERTY() float Damage = 0;
+    UPROPERTY() int32 Dodges = 0;
+    UPROPERTY() TArray<FMeadowStack> Loot;
+    UPROPERTY() bool bClaimed = false;
+};
+
+enum class EMeadowClaim : uint8 { Ready, Full, SaveFailed, Received, AlreadyReceived, Missing };
+
 UCLASS()
 class URTPSMeadowSave : public USaveGame
 {
@@ -66,6 +82,7 @@ public:
     UPROPERTY() int32 Version = 1;
     UPROPERTY() FMeadowBag Bag;
     UPROPERTY() TArray<FMeadowDrop> Field;
+    UPROPERTY() TArray<FMeadowResult> Victories;
     bool Valid() const;
 };
 
@@ -96,7 +113,14 @@ public:
     bool Merge(ARTPSBossPlayerController& PC, int32 From, int32 Into);
     bool CanEdit(const ARTPSBossPlayerController& PC) const;
     bool IsWritable() const { return bWritable; }
+    const FMeadowResult* Receipt(FGuid Id) const;
+    const FMeadowResult* LatestResult() const;
+    bool RecordVictory(const FMeadowResult& Result);
+    EMeadowClaim Claim(ARTPSBossPlayerController& PC, FGuid Id);
+    DECLARE_MULTICAST_DELEGATE_OneParam(FOnClaim, FGuid);
+    FOnClaim OnClaim;
 private:
+    friend struct FMeadowRewardProbe;
     friend struct FMeadowActions;
     bool ToggleSword(ARTPSBossPlayerController& PC);
     bool Drink(ARTPSBossPlayerController& PC, int32 Slot);

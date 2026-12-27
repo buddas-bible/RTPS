@@ -27,6 +27,7 @@ void ARTPSBossPlayerController::InitializeMeadowHUD(ARTPSHero& Hero, ARTPSAshKni
     if (!IsLocalController() || HUDModel) return;
     Inventory=GetGameInstance()->GetSubsystem<URTPSMeadowInventory>();
     Inventory->Enter(*this);
+    Inventory->OnClaim.AddUObject(this,&ThisClass::ShowEnding);
     HUDModel = NewObject<URTPSBossHUDModel>(this);
     HUDModel->Start(*this, Hero, Knight);
     RebuildMeadowHUD();
@@ -40,6 +41,8 @@ void ARTPSBossPlayerController::InitializeMeadowHUD(ARTPSHero& Hero, ARTPSAshKni
         StartMeadowHotbarProbe(*this);
         extern void StartMeadowInventoryProbe(ARTPSBossPlayerController&);
         StartMeadowInventoryProbe(*this);
+        extern void StartRewardProbe(ARTPSBossPlayerController&);
+        StartRewardProbe(*this);
     }
 #endif
 }

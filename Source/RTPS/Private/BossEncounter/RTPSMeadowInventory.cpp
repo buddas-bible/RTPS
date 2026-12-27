@@ -14,6 +14,9 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "UObject/ConstructorHelpers.h"
+#if PLATFORM_WINDOWS
+#include "Windows/WindowsHWrapper.h"
+#endif
 
 namespace MeadowLoot
 {
@@ -26,7 +29,15 @@ namespace MeadowLoot
         if (!Save->Valid() || !UGameplayStatics::SaveGameToMemory(Save,Bytes)) return false;
         const FString File=Path(), Temp=File+TEXT(".tmp");
         IFileManager::Get().MakeDirectory(*FPaths::GetPath(File),true);
-        return FFileHelper::SaveArrayToFile(Bytes,*Temp) && IFileManager::Get().Move(*File,*Temp,true);
+        // Keep the previous save readable on a failed replacement, even at capacity.
+        if (Bytes.Num()>=1024*1024 || !FFileHelper::SaveArrayToFile(Bytes,*Temp)) return false;
+#if PLATFORM_WINDOWS
+        const auto Source=IFileManager::Get().ConvertToAbsolutePathForExternalAppForWrite(*Temp);
+        const auto Destination=IFileManager::Get().ConvertToAbsolutePathForExternalAppForWrite(*File);
+        return ::MoveFileExW(*Source,*Destination,MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)!=0;
+#else
+        return IFileManager::Get().Move(*File,*Temp,true);
+#endif
     }
 
     ARTPSMeadowPickup* Spawn(UWorld* World, const FMeadowDrop& Record)
@@ -96,6 +107,47 @@ void URTPSMeadowInventory::Enter(ARTPSBossPlayerController& PC)
             UE_LOG(LogTemp,Warning,TEXT("[BossMeadow] Failed to restore pickup %s"),*D.Key.ToString());
 }
 
+const FMeadowResult* URTPSMeadowInventory::Receipt(FGuid Id) const
+{
+    return Save->Victories.FindByPredicate([Id](const auto& R){return R.Attempt==Id;});
+}
+
+const FMeadowResult* URTPSMeadowInventory::LatestResult() const
+{
+    for (const auto& R:Save->Victories) if (!R.bClaimed) return &R;
+    return Save->Victories.IsEmpty() ? nullptr : &Save->Victories.Last();
+}
+
+bool URTPSMeadowInventory::RecordVictory(const FMeadowResult& Result)
+{
+    if (Receipt(Result.Attempt)) return true;
+    if (!bWritable || bUpdating || Result.bClaimed || Result.Loot.IsEmpty()) return false;
+    TGuardValue<bool> Guard(bUpdating,true);
+    auto* Candidate=DuplicateObject<URTPSMeadowSave>(Save,this);
+    Candidate->Victories.Add(Result);
+    if (!MeadowLoot::Write(Candidate)) return false;
+    Save=Candidate;
+    return true;
+}
+
+EMeadowClaim URTPSMeadowInventory::Claim(ARTPSBossPlayerController& PC, FGuid Id)
+{
+    const auto* R=Receipt(Id);
+    if (!R || PC.Inventory!=this) return EMeadowClaim::Missing;
+    if (R->bClaimed) return EMeadowClaim::AlreadyReceived;
+    if (!bWritable || bUpdating) return EMeadowClaim::SaveFailed;
+    TGuardValue<bool> Guard(bUpdating,true);
+    auto* Candidate=DuplicateObject<URTPSMeadowSave>(Save,this);
+    for (const auto& Stack:R->Loot)
+        if (!Candidate->Bag.Add(Stack.Id,Stack.Quantity)) return EMeadowClaim::Full;
+    Candidate->Victories[R-Save->Victories.GetData()].bClaimed=true;
+    if (!MeadowLoot::Write(Candidate)) return EMeadowClaim::SaveFailed;
+    Save=Candidate;
+    PC.RefreshInventory();
+    OnClaim.Broadcast(Id);
+    return EMeadowClaim::Received;
+}
+
 bool URTPSMeadowInventory::CanEdit(const ARTPSBossPlayerController& PC) const
 {
     const auto* H=Cast<ARTPSHero>(PC.GetPawn());
@@ -110,7 +162,7 @@ bool URTPSMeadowInventory::Commit(ARTPSBossPlayerController& PC, FMeadowBag Next
 {
     if (!CanEdit(PC)) return false;
     TGuardValue<bool> Guard(bUpdating,true);
-    auto* Candidate=NewObject<URTPSMeadowSave>(this);
+    auto* Candidate=DuplicateObject<URTPSMeadowSave>(Save,this);
     Candidate->Bag=MoveTemp(Next);
     Candidate->Field=MoveTemp(Field);
     if (!MeadowLoot::Write(Candidate)) return false;

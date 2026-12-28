@@ -92,7 +92,7 @@ struct FRTPSVisualProbe
             B15_TEST("mass_ignite",Patch.Num()>=25);
             ++Stage;
         }
-        const TCHAR* Names[]={TEXT("morning"),TEXT("sunset"),TEXT("moon_only"),TEXT("waiting"),TEXT("mass_fire")};
+        const TCHAR* VisualStageNames[]={TEXT("morning"),TEXT("sunset"),TEXT("moon_only"),TEXT("waiting"),TEXT("mass_fire")};
         const float Times[]={0,.45f,.5f,0,.5f};
         if (Age++==0)
         {
@@ -136,11 +136,11 @@ struct FRTPSVisualProbe
         const auto* Fire=Grid->FindFireState(Grid->CellCoordinates(Normal));
         const float Scorch=Fire ? Fire->ScorchAmount : 0;
         if (Flaming) B15_TEST("scorch_and_fire",Burning>=25 && Scorch>.95f && !Grid->GetCellAtLocation(Normal).bBurning);
-        D.Sample(Names[Stage]);
+        D.Sample(VisualStageNames[Stage]);
         RTPSRuntimeTest::Emit(TEXT("visual_sample"),{
             {TEXT("normal"),StaticEnum<ERTPSGrassType>()->GetNameStringByValue(int64(N.Type))},
             {TEXT("dry"),StaticEnum<ERTPSGrassType>()->GetNameStringByValue(int64(A.Type))},
-            {TEXT("stage"),Names[Stage]},{TEXT("preset"),LexToString(Preset+1)},
+            {TEXT("stage"),VisualStageNames[Stage]},{TEXT("preset"),LexToString(Preset+1)},
             {TEXT("eye"),Eye.ToString()},{TEXT("view"),Aim.ToString()},
             {TEXT("tip"),Pixel.ToString()},{TEXT("travel_cm"),LexToString(Travel)},
             {TEXT("boss_hp_bounds"),UI.Parts.FindChecked(TEXT("BossHP")).Bounds.GetSize().ToString()},

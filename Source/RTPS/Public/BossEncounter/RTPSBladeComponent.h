@@ -58,6 +58,7 @@ public:
     UPROPERTY(BlueprintReadOnly, Category="Blade") bool bInterrupted = false;
 
 private:
+    friend struct FRTPSVisualProbe;
     friend struct FRTPSBladeFireProbe;
     friend class URTPSMeadowDirector;
     friend struct FRTPSDirectionProbe;

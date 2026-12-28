@@ -1,0 +1,120 @@
+"""B15. Read only mask texels. No scene capture, viewport readback or image output."""
+import json
+import re
+import sys
+import time
+import traceback
+from pathlib import Path
+
+import unreal as u
+
+sys.path.insert(0, str(Path(u.Paths.convert_relative_path_to_full(u.Paths.project_dir())) / "Tools"))
+try:
+    from RTPSGrassFireProbe import build_probe, read_state
+finally:
+    sys.path.pop(0)
+
+args = u.SystemLibrary.get_command_line()
+match = re.search(r'-RTPSRuntimeTestDir=(?:"([^"]+)"|(\S+))', args)
+folder = Path(match[1] or match[2])
+events = folder / 'events.jsonl'
+levels = u.get_editor_subsystem(u.LevelEditorSubsystem)
+editor = u.get_editor_subsystem(u.UnrealEditorSubsystem)
+deadline = time.monotonic() + 480
+points = dict(normal=u.Vector(-350, 50, 100), dry=u.Vector(-350, 550, 100))
+report = dict(result="RUNNING", failedStep=None, gpu=[], samples=[], screenshots=False, visualQuality="NOT_RUN")
+offset = 0
+step = 'load'
+probe = None
+
+
+def stop(error=None):
+    report.update(result="FAIL" if error else "PASS", failedStep=step if error else None, error=error)
+    (folder / 'observations.json').write_text(json.dumps(report, indent=2), encoding='utf-8')
+    if levels.is_in_play_in_editor():
+        levels.editor_request_end_play()
+    u.EditorPythonScripting.set_keep_python_script_alive(False)
+    return False
+
+
+def sample_grass(stage):
+    world = editor.get_game_world()
+    grid = next(o for o in u.ObjectIterator(u.RTPSVegetationGridSubsystem) if o.get_outer() == world)
+    maps = set()
+    for c in u.ObjectIterator(u.InstancedStaticMeshComponent):
+        if c.get_world() != world or not c.get_instance_count():
+            continue
+        mesh = c.get_editor_property('static_mesh')
+        if not mesh or mesh.get_name() != 'SM_Grass':
+            continue
+        material = c.get_material(0)
+        if isinstance(material, u.MaterialInstanceDynamic):
+            maps.add(material.get_texture_parameter_value('GrassTypeMap'))
+    assert len(maps) == 1 and None not in maps, str(maps)
+    values = read_state(probe, world, maps.pop(), points)
+    result = dict(stage=stage)
+    report["gpu"].append(result)
+    for label, pos in points.items():
+        cell = grid.get_grass_map_sample(pos)
+        result[label] = dict(kind=cell.type.name.lower(), source=cell.source.name, byte=round(255*values[label]))
+        assert result[label]["kind"] == label and result[label]["byte"] == dict(normal=85, dry=170)[label], result
+
+
+def tick(_):
+    global offset, step
+    try:
+        if time.monotonic() > deadline:
+            return stop('timeout')
+        if not events.exists():
+            return True
+        with events.open('rb') as f:
+            f.seek(offset)
+            for line in f:
+                if not line.endswith(b'\n'):
+                    break
+                offset += len(line)
+                row = json.loads(line.decode('utf-8-sig'))
+                if row['event'] == 'world_failed':
+                    step = row['step']
+                    return stop('world setup')
+                if row['event'] == 'visual_sample':
+                    report['samples'].append(row)
+                    if row['preset'] == '1':
+                        step = 'gpu_' + row['stage']
+                        sample_grass(row['stage'])
+                if row['event'] == 'visual_result':
+                    step = row['failedStep']
+                    if row['result'] != 'PASS':
+                        return stop(row)
+                    step = 'matrix'
+                    assert row['map'].endswith('L_BossMeadow')
+                    expected = {'morning': (6, 0, -15, 1), 'sunset': (3, 0, -4, -.2),
+                                'moon_only': (0, .45, 20, -.62), 'mass_fire': (0, .45, 20, -.62)}
+                    samples = report['samples']
+                    assert [(r['stage'], r['preset']) for r in samples] == [(s, p) for s in expected for p in ('1', '2')]
+                    assert [r['stage'] for r in report['gpu']] == list(expected)
+                    for key in ('eye', 'view'):
+                        assert len({r[key] for r in samples}) == 1
+                    assert len({r['boss_hp_bounds'] for r in samples}) == 2
+                    for r in samples:
+                        step = 'lighting_' + r['stage']
+                        for name, value in zip(('sun', 'moon', 'pitch', 'exposure'), expected[r['stage']]):
+                            assert abs(float(r[name])-value) < .002, r
+                        assert float(r['night']) == float(r['stage'] in ('moon_only', 'mass_fire'))
+                        assert float(r['flame']) == float(r['stage'] == 'mass_fire')
+                        assert float(r['windup']) == 1 and float(r['bands']) > .6 and float(r['ink']) > 0
+                    return stop()
+        return True
+    except Exception:
+        return stop(traceback.format_exc())
+
+
+u.EditorPythonScripting.set_keep_python_script_alive(True)
+try:
+    probe = build_probe()
+    if not levels.load_level('/Game/BossEncounter/Maps/L_BossMeadow'):
+        raise RuntimeError('level load')
+    levels.editor_request_begin_play()
+    handle = u.register_ticker_callback(tick, .04)
+except Exception:
+    stop(traceback.format_exc())

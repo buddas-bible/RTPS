@@ -1,0 +1,183 @@
+#if UE_BUILD_DEVELOPMENT
+#include "BossEncounter/RTPSMeadowDirector.h"
+#include "BossEncounter/RTPSBossEncounter.h"
+#include "BossEncounter/RTPSBossHUD.h"
+#include "BossEncounter/RTPSBladeComponent.h"
+#include "BossEncounter/RTPSKnightPatterns.h"
+#include "Camera/CameraActor.h"
+#include "Camera/PlayerCameraManager.h"
+#include "Components/CanvasPanel.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/SkyLightComponent.h"
+#include "Engine/PostProcessVolume.h"
+#include "Engine/World.h"
+#include "Game/RTPSRuntimeTest.h"
+#include "Grass/RTPSVegetationGridSubsystem.h"
+#include "HAL/IConsoleManager.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Misc/CommandLine.h"
+
+// Controlled lighting study: keep a fixed lens and actor positions. B13 tests HP-driven timing.
+struct FRTPSVisualProbe
+{
+    int32 Frames=0, Stage=-1, Age=0, Burning=0;
+    bool Done=false;
+    const FVector Eye=FVector(-1590,1530,585);
+    const FVector Normal=FVector(-350,50,100), Dry=FVector(-350,550,100);
+    const FRotator Aim=(FVector(-230,170,218)-Eye).Rotation();
+    FVector Start;
+    float Travel=0;
+    TArray<FVector> Patch;
+    TWeakObjectPtr<ACameraActor> Lens;
+
+    void Finish(URTPSMeadowDirector& D,const TCHAR* Error=nullptr)
+    {
+        Done=true;
+        RTPSRuntimeTest::Emit(TEXT("visual_result"),{{TEXT("map"),D.GetWorld()->GetMapName()},
+            {TEXT("result"),Error ? TEXT("FAIL") : TEXT("PASS")},
+            {TEXT("failedStep"),Error ? Error : TEXT("")},{TEXT("stage"),LexToString(Stage)}});
+    }
+
+    void Tick(URTPSMeadowDirector& D)
+    {
+        if (Done) return;
+        auto* W=D.GetWorld();
+        auto* Grid=W->GetSubsystem<URTPSVegetationGridSubsystem>();
+        auto& PC=*D.PC;
+        auto& K=*D.Knight;
+        auto& B=*K.Blade;
+        if (!PC.MeadowHUD) return Finish(D,TEXT("hud_missing"));
+        auto& UI=*PC.MeadowHUD;
+        auto Tip=[&](){return B.GetComponentTransform().TransformPosition(FVector(B.Length,0,0));};
+#define B15_TEST(Name,Expr) do { if (!(Expr)) return Finish(D,TEXT(Name)); } while(false)
+        if (++Frames>2200) return Finish(D,TEXT("timeout"));
+        if (Frames<105) return;
+        if (Stage<0)
+        {
+            B15_TEST("world",W->WorldType==EWorldType::PIE && D.bReady && Grid && PC.MeadowHUD);
+            B15_TEST("passes",D.MeadowGrade && D.DuelInk);
+            const auto& Layers=D.Volume->Settings.WeightedBlendables.Array;
+            auto Has=[&](UMaterialInstanceDynamic* M)
+            {
+                return Layers.ContainsByPredicate([M](const FWeightedBlendable& L){return L.Object==M && L.Weight>0;});
+            };
+            B15_TEST("blend",Has(D.MeadowGrade) && Has(D.DuelInk) && D.Volume->bEnabled && D.Volume->BlendWeight>0);
+            const auto* Mode=IConsoleManager::Get().FindConsoleVariable(TEXT("r.CustomDepth"));
+            B15_TEST("custom_depth",Mode && Mode->GetInt()==3);
+            auto Mask=[](const UPrimitiveComponent* Part,int32 Id)
+            {
+                return Part->bRenderCustomDepth && Part->CustomDepthStencilValue==Id && Part->IsVisible();
+            };
+            B15_TEST("stencils",Mask(D.Player->GetMesh(),211) && Mask(K.GetMesh(),212) &&
+                Mask(D.Player->Blade,213) && Mask(&B,214));
+            // Exercise a second, distinct in-memory preset without touching the user profile.
+            UI.Applied.Presets[1].FindOrAdd(TEXT("BossHP")).Form=1;
+            K.Patterns->Stop(TEXT("palette_study"));
+            Lens=W->SpawnActor<ACameraActor>(Eye,Aim);
+            B15_TEST("camera_spawn",Lens.IsValid());
+            PC.SetViewTarget(Lens.Get());
+            Stage=0;
+            return;
+        }
+        if (Stage==3)
+        {
+            if (!Grid->IsBurnt(Normal)) return;
+            for (int32 X=-10;X<=-4;++X)
+                for (int32 Y=4;Y<=10;++Y)
+                {
+                    const FVector P(X*100+50,Y*100+50,100);
+                    if (Grid->TryIgniteCell(P)) Patch.Add(P);
+                }
+            B15_TEST("mass_ignite",Patch.Num()>=25);
+            ++Stage;
+        }
+        const TCHAR* Names[]={TEXT("morning"),TEXT("sunset"),TEXT("moon_only"),TEXT("waiting"),TEXT("mass_fire")};
+        const float Times[]={0,.45f,.5f,0,.5f};
+        if (Age++==0)
+        {
+            D.Light(Times[Stage]);
+            B.SetFlaming(Stage==4);
+            Travel=0;
+            UI.Applied.Active=0;
+            UI.UpdateLayout();
+            B.Telegraph(ERTPSStrike::Smash,1.15f);
+            Start=Tip();
+            return;
+        }
+        Travel=FMath::Max(Travel,float(FVector::Distance(Start,Tip())));
+        if (Age!=24 && Age!=50) return;
+        const int32 Preset=Age==24 ? 0 : 1;
+        const auto* View=PC.PlayerCameraManager.Get();
+        B15_TEST("fixed_view",View && PC.GetViewTarget()==Lens.Get() && View->GetCameraLocation().Equals(Eye,1) &&
+            View->GetCameraRotation().Equals(Aim,.1));
+        FVector2D Pixel;
+        int32 X=0,Y=0;
+        PC.GetViewportSize(X,Y);
+        B15_TEST("tip_projection",PC.ProjectWorldLocationToScreen(Tip(),Pixel,true) &&
+            Pixel.X>0 && Pixel.X<X && Pixel.Y>0 && Pixel.Y<Y);
+        B15_TEST("hud",UI.IsVisible() && UI.Applied.Active==Preset && UI.ReadElement(TEXT("HeroHP")).bShown &&
+            UI.ReadElement(TEXT("BossHP")).bShown && UI.Parts.FindChecked(TEXT("BossHP")).Bounds.GetSize().X>0);
+        auto Scalar=[](UMaterialInstanceDynamic* MID,const TCHAR* Name){return MID->K2_GetScalarParameterValue(Name);};
+        const auto Key=D.MeadowGrade->K2_GetVectorParameterValue(TEXT("KeyDir"));
+        const FVector Expected=-(Stage<2 ? D.Sun : D.Moon)->GetForwardVector();
+        B15_TEST("key_direction",FVector(Key.R,Key.G,Key.B).Equals(Expected,.005));
+        B15_TEST("windup",B.Tell && !B.bAttacking && Scalar(D.DuelInk,TEXT("Windup"))>.99f);
+        B15_TEST("tip_motion",Age<50 || Travel>4);
+        const bool Flaming=Stage==4;
+        B15_TEST("flame_mask",B.IsFlaming()==Flaming && (Scalar(D.DuelInk,TEXT("Flaming"))>.5f)==Flaming);
+        const auto N=Grid->GetGrassMapSample(Normal), A=Grid->GetGrassMapSample(Dry);
+        B15_TEST("types",N.Type==ERTPSGrassType::Normal && A.Type==ERTPSGrassType::Dry);
+        const float Backlight=FVector::DotProduct(D.Sun->GetForwardVector(),-Aim.Vector());
+        if (Stage==1) B15_TEST("backlight",Backlight>.9f && D.Sun->CastShadows);
+        if (Stage==2) B15_TEST("moon_only",!D.FireLight && !B.Embers && D.Sun->Intensity==0 && D.Moon->Intensity>0);
+        Burning=0;
+        for (const FVector& P:Patch) if (Grid->GetCellAtLocation(P).bBurning) ++Burning;
+        const auto* Fire=Grid->FindFireState(Grid->CellCoordinates(Normal));
+        const float Scorch=Fire ? Fire->ScorchAmount : 0;
+        if (Flaming) B15_TEST("scorch_and_fire",Burning>=25 && Scorch>.95f && !Grid->GetCellAtLocation(Normal).bBurning);
+        D.Sample(Names[Stage]);
+        RTPSRuntimeTest::Emit(TEXT("visual_sample"),{
+            {TEXT("normal"),StaticEnum<ERTPSGrassType>()->GetNameStringByValue(int64(N.Type))},
+            {TEXT("dry"),StaticEnum<ERTPSGrassType>()->GetNameStringByValue(int64(A.Type))},
+            {TEXT("stage"),Names[Stage]},{TEXT("preset"),LexToString(Preset+1)},
+            {TEXT("eye"),Eye.ToString()},{TEXT("view"),Aim.ToString()},
+            {TEXT("tip"),Pixel.ToString()},{TEXT("travel_cm"),LexToString(Travel)},
+            {TEXT("boss_hp_bounds"),UI.Parts.FindChecked(TEXT("BossHP")).Bounds.GetSize().ToString()},
+            {TEXT("key"),Key.ToString()},{TEXT("sun"),LexToString(D.Sun->Intensity)},
+            {TEXT("moon"),LexToString(D.Moon->Intensity)},{TEXT("exposure"),LexToString(D.Volume->Settings.AutoExposureBias)},
+            {TEXT("pitch"),LexToString(D.Sun->GetComponentRotation().Pitch)},{TEXT("backlight"),LexToString(Backlight)},
+            {TEXT("bands"),LexToString(Scalar(D.MeadowGrade,TEXT("Bands")))},
+            {TEXT("feather"),LexToString(Scalar(D.MeadowGrade,TEXT("Feather")))},
+            {TEXT("ink"),LexToString(Scalar(D.MeadowGrade,TEXT("Ink")))},
+            {TEXT("grade"),LexToString(Scalar(D.MeadowGrade,TEXT("Grade")))},
+            {TEXT("night"),LexToString(Scalar(D.DuelInk,TEXT("Night")))},
+            {TEXT("windup"),LexToString(Scalar(D.DuelInk,TEXT("Windup")))},
+            {TEXT("flame"),LexToString(Scalar(D.DuelInk,TEXT("Flaming")))},
+            {TEXT("scorch"),LexToString(Scorch)},{TEXT("burning"),LexToString(Burning)}});
+        if (Age==24)
+        {
+            UI.Applied.Active=1;
+            UI.UpdateLayout();
+            return;
+        }
+        B.EndTelegraph();
+        if (Stage==4) return Finish(D);
+        if (Stage==2) B15_TEST("scorch_source",Grid->TryIgniteCell(Normal));
+        ++Stage;
+        Age=0;
+#undef B15_TEST
+    }
+};
+
+void URTPSMeadowDirector::StartVisualProbe()
+{
+    if (!RTPSRuntimeTest::Directory().IsEmpty() && FParse::Param(FCommandLine::Get(),TEXT("RTPSVisualTest")))
+        VisualProbe=MakeShared<FRTPSVisualProbe>();
+}
+
+void URTPSMeadowDirector::VerifyVisuals()
+{
+    VisualProbe->Tick(*this);
+}
+#endif

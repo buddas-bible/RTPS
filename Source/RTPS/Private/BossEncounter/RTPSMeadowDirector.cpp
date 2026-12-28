@@ -49,6 +49,7 @@ void URTPSMeadowDirector::Initialize(ARTPSBossPlayerController& Controller,ARTPS
     Sample(TEXT("morning"));
 #if UE_BUILD_DEVELOPMENT
     StartProbe();
+    StartVisualProbe();
 #endif
 }
 
@@ -310,7 +311,9 @@ void URTPSMeadowDirector::TickComponent(float Dt,ELevelTick Type,FActorComponent
         const float Goal=State->BossPhase==1 ? FMath::Min(Target,.45f) : Target;
         if (Goal>Display) Light(FMath::FInterpConstantTo(Display,Goal,Dt,.32f));
     }
+    UpdateBladeInk();
 #if UE_BUILD_DEVELOPMENT
+    if (VisualProbe) VerifyVisuals();
     if (Probe) VerifyFrame();
 #endif
 }

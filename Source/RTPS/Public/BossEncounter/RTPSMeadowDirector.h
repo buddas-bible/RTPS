@@ -51,6 +51,13 @@ private:
     float Target=0, Display=0, From=0, Time=0, Duration=0, WindScale=1, DayGain=0, NightGain=0;
     double FrozenAt=0;
     float MorningSun=0, MorningSky=0, MorningFog=0, MorningEV=0, MorningYaw=0, MorningWind=0, WindYaw=0;
+    UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> MeadowGrade;
+    UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> DuelInk;
+    void SetupPalette();
+    void UpdatePalette();
+    void UpdateBladeInk();
+    float LastWindup = -1;
+    float LastFlaming = -1;
     void SetupSky();
     void Light(float Progress,float Gust=1);
     void BeginScene(EMeadowScene Kind);
@@ -60,6 +67,10 @@ private:
     void Release();
     void Sample(const TCHAR* Label) const;
 #if UE_BUILD_DEVELOPMENT
+    friend struct FRTPSVisualProbe;
+    TSharedPtr<struct FRTPSVisualProbe> VisualProbe;
+    void StartVisualProbe();
+    void VerifyVisuals();
     friend struct FRTPSDirectionProbe;
     TSharedPtr<struct FRTPSDirectionProbe> Probe;
     void StartProbe();

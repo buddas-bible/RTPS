@@ -51,6 +51,7 @@ void URTPSMeadowDirector::SetupSky()
     const auto Initial=W->GetSubsystem<URTPSVegetationGridSubsystem>()->GetFireWind();
     MorningWind=Initial.Size2D();
     WindYaw=Initial.Rotation().Yaw;
+    SetupPalette();
     bReady=true;
     Light(0);
 }
@@ -69,9 +70,9 @@ void URTPSMeadowDirector::Light(float Progress,float Gust)
         {0,-15,MorningYaw,MorningSun,4400,0,4,MorningSky,MorningFog,MorningEV,0,MorningWind},
         {.15f,-63,55,16,5900,0,4,1.2f,.012f,.06f,12,.82f},
         {.30f,-32,98,9,4900,0,4,.95f,.019f,-.08f,26,1},
-        {.45f,-4,135,3,3000,0,4,.65f,.035f,-.3f,40,1.2f},
-        {.50f,20,155,0,3000,.45f,29,.18f,.025f,-1,60,1.5f},
-        {1,44,185,0,3000,.32f,62,.095f,.032f,-1.25f,99,1.95f}
+        {.45f,-4,135,3,3000,0,4,.72f,.028f,-.20f,40,1.2f},
+        {.50f,20,155,0,3000,.45f,29,.28f,.019f,-.62f,60,1.5f},
+        {1,44,185,0,3000,.32f,62,.22f,.023f,-.82f,99,1.95f}
     };
     int32 I=1;
     while (I<UE_ARRAY_COUNT(Keys)-1 && Display>Keys[I].P) ++I;
@@ -88,6 +89,7 @@ void URTPSMeadowDirector::Light(float Progress,float Gust)
     Fog->SetFogDensity(V(&FKeyframe::Density));
     Volume->Settings.bOverride_AutoExposureBias=true;
     Volume->Settings.AutoExposureBias=V(&FKeyframe::EV);
+    UpdatePalette();
     const FVector Dir=FRotator(0,WindYaw+V(&FKeyframe::Heading),0).Vector();
     const float Speed=V(&FKeyframe::Speed)*Gust;
     // NPC_Wind mirrors the MPC. Fire simulation and the HUD read this same collection.

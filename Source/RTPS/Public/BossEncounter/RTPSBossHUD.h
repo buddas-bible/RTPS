@@ -127,6 +127,7 @@ protected:
     virtual void NativeDestruct() override;
     virtual void NativeTick(const FGeometry& Geometry, float Delta) override;
 private:
+    friend struct FRTPSVisualProbe;
     friend struct FRTPSLayoutProbe;
     friend struct FRTPSHotbarProbe;
     friend struct FRTPSInventoryProbe;

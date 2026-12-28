@@ -428,6 +428,9 @@ private:
 
 #pragma region Burnt Ground Data
 
+    UPROPERTY( Transient )
+    TObjectPtr<UMaterialInterface> BurntGroundMaterial;
+
     TMap<FIntPoint, FBurntGroundTile> BurntGroundTiles;
     TSet<FIntPoint> DirtyBurntGroundTiles;
 

@@ -15,6 +15,8 @@
 #include "Misc/App.h"
 #include "NiagaraSystem.h"
 #include "PCGComponent.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "TextureResource.h"
 #include "UObject/UObjectIterator.h"
 
 namespace
@@ -68,6 +70,9 @@ void URTPSVegetationGridSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	GrassFireEffectManager.SetVisualMode(ERTPSGrassFireVisualMode::ScaledFlameSize);
 	VegetationFireSystem = LoadObject<UNiagaraSystem>(nullptr,
 		TEXT("/Game/Materials/VegetationFire/NS_VegetationFire.NS_VegetationFire"));
+	// Resolve the decal shader alongside the flame system, before the first fire tick.
+	BurntGroundMaterial = LoadObject<UMaterialInterface>(nullptr,
+		TEXT("/Game/Materials/VegetationFire/M_BurntGround.M_BurntGround"));
 #if WITH_EDITOR
 	// Finish on-demand compilation before the first burning cell starts its lifetime.
 	if (VegetationFireSystem && VegetationFireSystem->HasOutstandingCompilationRequests(true))
@@ -79,6 +84,7 @@ void URTPSVegetationGridSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 
 void URTPSVegetationGridSubsystem::UpdateVisibleFireEffects(const FVector& WorldWind)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(RTPS_UpdateVisibleFireEffects);
 	UWorld* World = GetWorld();
 	const APlayerController* Player = World->GetFirstPlayerController();
 	if (!FApp::CanEverRender() || !Player || World->IsNetMode(NM_DedicatedServer) || !VegetationFireSystem)
@@ -228,14 +234,8 @@ float URTPSVegetationGridSubsystem::SampleBurntGround(FVector WorldLocation) con
 
 void URTPSVegetationGridSubsystem::UpdateBurntGroundMasks()
 {
-	if (DirtyBurntGroundTiles.IsEmpty())
-	{
-		return;
-	}
-
-	auto* Material = LoadObject<UMaterialInterface>(
-		nullptr, TEXT("/Game/Materials/VegetationFire/M_BurntGround.M_BurntGround"));
-	if (!Material)
+	TRACE_CPUPROFILER_EVENT_SCOPE(RTPS_UpdateBurntGroundMasks);
+	if (DirtyBurntGroundTiles.IsEmpty() || !BurntGroundMaterial)
 	{
 		return;
 	}
@@ -267,19 +267,24 @@ void URTPSVegetationGridSubsystem::UpdateBurntGroundMasks()
 			continue;
 		}
 
-		UTexture2D* Texture = UTexture2D::CreateTransient(BurntMaskPixels, BurntMaskPixels,
-			PF_B8G8R8A8, NAME_None, TConstArrayView64<uint8>(Bytes, ByteCount));
+		// In UE 5.8 passing pixels to CreateTransient already calls UpdateResource.
+		// Fill the allocated mip first so sampler setup needs just one resource init.
+		UTexture2D* Texture = UTexture2D::CreateTransient(BurntMaskPixels, BurntMaskPixels, PF_B8G8R8A8);
 		if (!Texture)
 		{
 			continue;
 		}
+		auto& Mip = Texture->GetPlatformData()->Mips[0].BulkData;
+		check(Mip.GetBulkDataSize() == ByteCount);
+		FMemory::Memcpy(Mip.Lock(LOCK_READ_WRITE), Bytes, ByteCount);
+		Mip.Unlock();
 		Texture->AddressX = TA_Clamp;
 		Texture->AddressY = TA_Clamp;
 		Texture->Filter = TF_Bilinear;
 		Texture->NeverStream = true;
 		Texture->UpdateResource();
 		UDecalComponent* Decal = UGameplayStatics::SpawnDecalAtLocation(
-			GetWorld(), Material, Size, Location, FRotator(-90.0, 0.0, 0.0));
+			GetWorld(), BurntGroundMaterial, Size, Location, FRotator(-90.0, 0.0, 0.0));
 		if (Decal)
 		{
 			UMaterialInstanceDynamic* Instance = Decal->CreateDynamicMaterialInstance();

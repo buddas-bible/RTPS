@@ -241,6 +241,8 @@ void ARTPSBossGameMode::PrepareEncounter()
     State->bEncounterReady = true;
     PC->InitializeMeadowHUD(*Hero, *Knight);
     Director->Initialize(*PC,*Hero,*State);
+    if (World->URL.HasOption(TEXT("MeadowDemo")) && GetNetMode()==NM_Standalone)
+        PC->OpenDemoTitle();
     UE_LOG(LogTemp, Display, TEXT("[BossMeadow] Ready in %s"), *World->GetMapName());
 #if UE_BUILD_DEVELOPMENT
     if (!RTPSRuntimeTest::Directory().IsEmpty()) RecordMeadowStart(*Hero, *Knight);
@@ -250,5 +252,7 @@ void ARTPSBossGameMode::PrepareEncounter()
     StartBladeFireProbe(*this);
     extern void StartMeadowFireProbe(ARTPSBossGameMode&);
     StartMeadowFireProbe(*this);
+    extern void StartMeadowDemoTests(ARTPSBossPlayerController&);
+    StartMeadowDemoTests(*PC);
 #endif
 }

@@ -59,6 +59,7 @@ public:
 
 private:
     friend struct FRTPSVisualProbe;
+    friend struct FMeadowBenchmark;
     friend struct FRTPSBladeFireProbe;
     friend class URTPSMeadowDirector;
     friend struct FRTPSDirectionProbe;

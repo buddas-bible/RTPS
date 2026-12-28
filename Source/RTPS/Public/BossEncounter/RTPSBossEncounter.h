@@ -152,6 +152,10 @@ public:
     FGuid Reviewing;
     EMeadowClaim ClaimState = EMeadowClaim::Ready;
     bool bEnding = false;
+    bool bDemoTitle = false;
+    bool bTitlePainted = false;
+    void OpenDemoTitle();
+    void EnterDemo();
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     virtual void UpdateRotation(float DeltaTime) override;
 

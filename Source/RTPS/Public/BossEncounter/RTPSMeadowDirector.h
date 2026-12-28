@@ -68,6 +68,8 @@ private:
     void Sample(const TCHAR* Label) const;
 #if UE_BUILD_DEVELOPMENT
     friend struct FRTPSVisualProbe;
+    friend struct FMeadowBenchmark;
+    friend struct FMeadowDemoRun;
     TSharedPtr<struct FRTPSVisualProbe> VisualProbe;
     void StartVisualProbe();
     void VerifyVisuals();

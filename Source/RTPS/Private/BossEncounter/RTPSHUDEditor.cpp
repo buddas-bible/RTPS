@@ -314,6 +314,11 @@ FReply URTPSBossHUDRoot::NativeOnKeyDown(const FGeometry&, const FKeyEvent& Even
 int32 URTPSBossHUDRoot::NativePaint(const FPaintArgs& Args, const FGeometry& Geo, const FSlateRect& Cull,
     FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle& Style, bool bEnabled) const
 {
+    if (auto* PC=Cast<ARTPSBossPlayerController>(GetOwningPlayer()); PC && PC->bDemoTitle)
+    {
+        PC->bTitlePainted=true;
+        return PaintDemoTitle(Geo,Out,Layer);
+    }
     const int32 BaseLayer = PaintBars(Geo,Out,Super::NativePaint(Args,Geo,Cull,Out,Layer,Style,bEnabled));
     if (!bEditing) return PaintBag(Geo,Out,BaseLayer);
     if (Buttons.IsEmpty()) return BaseLayer;

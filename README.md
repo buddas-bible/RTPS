@@ -1,4 +1,31 @@
-# RTPS — Voxel Arena
+# RTPS — 잿빛 기사와 복셀 아레나
+
+## 잿빛 기사 · 오프라인 Win64 데모
+
+UE 5.8에서 초원의 잔디를 자르고 눕히며 대검을 든 기사와 싸우는 싱글 플레이 액션 RPG입니다. 체력이 절반 이하가 되면 기사가 불을 붙인 대검을 휘두르고 전장은 노을에서 달밤으로 바뀝니다. HUD 배치와 전리품은 다음 실행에서도 유지됩니다.
+
+패키지의 **Play-Meadow.cmd**를 실행하고 Enter로 입장합니다. Steam 로그인은 필요하지 않습니다. 조우 전 K로 HUD를 편집하고 전투 중 1~4로 약공격, 강공격, 회전 베기, 물약을 사용합니다. 패배 후 R로 재도전하고 토벌 후 Enter로 전리품을 받습니다.
+
+[기술 사례와 시연 순서](docs/boss/B16.md) · [패키징 스크립트](Tools/Build-RTPSMeadowDemo.ps1) · [검증 스크립트](Tools/Test-RTPSMeadowDemo.ps1)
+
+**B16 검증 빌드**는 `c962b59`에 B16 변경을 적용한 UE 5.8.4 Win64 Development입니다. 게임 실행 파일의 SHA-256은 `1C5CC70D9DB14780A22D9F5785374D87FAACF3DD730E29A06146D43EF9C3FFBE`입니다. [실측 결과](docs/boss/B16.md#win64-측정-결과)에서 전투 3회, 성능 측정 3회와 첫 점화 지연을 확인할 수 있습니다.
+
+저장소 루트에서 PowerShell로 빌드한 뒤 직접 실행하거나 화면 캡처 없이 검증할 수 있습니다. 기본 엔진 설치 경로가 다르면 첫 명령에 `-EngineRoot`를 지정합니다.
+
+```powershell
+./Tools/Build-RTPSMeadowDemo.ps1
+./Saved/B16Stage/Windows/Play-Meadow.cmd
+```
+
+데모를 종료하고 다음 명령을 실행합니다.
+
+```powershell
+./Tools/Test-RTPSMeadowDemo.ps1 -Repeat 3 -OutputRoot ./Saved/BossTests
+```
+
+`MeadowBuild.json`은 기준 커밋, 빌드에 포함된 미커밋 경로, 실제 Win64 게임 바이너리의 SHA-256을 기록합니다. 검증 결과는 `Saved/BossTests/B16-*/result.json`에서 확인합니다. 각 프로세스의 이벤트, 프레임 측정 원본과 세이브는 회차별 폴더에 남습니다. 기존 멀티플레이는 아래 안내를 따릅니다.
+
+## Voxel Arena
 
 RTPS는 UE 5.8 C++로 만든 1대1 복셀 아레나입니다. 상대 발밑을 부수면 아웃시킬 수 있고, 지형을 생성하면 새 발판에 착지할 수 있습니다. 서버가 지형 편집과 낙하를 판정합니다. 결과 화면을 거쳐 로비로 돌아오면 두 사람이 다시 준비하고 초기 지형에서 재경기할 수 있습니다.
 

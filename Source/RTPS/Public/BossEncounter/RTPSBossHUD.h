@@ -129,6 +129,8 @@ protected:
 private:
     friend struct FRTPSVisualProbe;
     friend struct FRTPSLayoutProbe;
+    friend struct FMeadowDemoRun;
+    int32 PaintDemoTitle(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
     friend struct FRTPSHotbarProbe;
     friend struct FRTPSInventoryProbe;
     void ToggleBag();

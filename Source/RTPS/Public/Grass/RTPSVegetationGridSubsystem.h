@@ -159,6 +159,7 @@ public:
     bool TryIgniteCell( FVector WorldLocation );
 
     bool IsBurnt( FVector WorldLocation ) const;
+    int32 NumBurningCells() const { return GrassFire.GetBurningCells().Num(); }
 
     /** Query live fuel at a walkable surface, independent of the fire VFX and scorch mask. */
     bool IsBurningAtSurface( FVector Surface, double HeightTolerance );

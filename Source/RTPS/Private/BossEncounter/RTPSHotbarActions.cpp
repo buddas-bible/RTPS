@@ -8,6 +8,7 @@
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "InputMappingContext.h"
+#include "Kismet/KismetSystemLibrary.h"
 
 namespace
 {
@@ -101,6 +102,12 @@ bool ARTPSBossPlayerController::InputKey(const FInputKeyEventArgs& Params)
     if (!MeadowHUD) return Super::InputKey(Params);
     const FKey Key = Params.Key;
     const bool Press = Params.Event==IE_Pressed;
+    if (bDemoTitle)
+    {
+        if (Press && Key==EKeys::Enter) EnterDemo();
+        if (Press && Key==EKeys::Q) UKismetSystemLibrary::QuitGame(this,this,EQuitPreference::Quit,false);
+        return true;
+    }
     if (const auto* State=GetWorld()->GetGameState<ARTPSBossGameState>(); State && State->bTransitioning)
     {
         if (Press && Key==EKeys::Enter)

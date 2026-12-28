@@ -80,6 +80,7 @@ private:
     friend struct FRTPSPatternProbe;
     friend class URTPSMeadowDirector;
     friend struct FRTPSBladeFireProbe;
+    friend struct FMeadowDemoRun;
     UPROPERTY() TObjectPtr<ARTPSAshKnight> Knight;
     UPROPERTY() TObjectPtr<ARTPSHero> Hero;
     UPROPERTY() TObjectPtr<ARTPSBossGameState> State;

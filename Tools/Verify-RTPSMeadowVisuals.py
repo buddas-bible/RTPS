@@ -11,6 +11,7 @@ import unreal as u
 sys.path.insert(0, str(Path(u.Paths.convert_relative_path_to_full(u.Paths.project_dir())) / "Tools"))
 try:
     from RTPSGrassFireProbe import build_probe, read_state
+    from RTPSMeadowLightingProbe import build_lighting_probe, check_fallback, sample_lighting, check_lighting
 finally:
     sys.path.pop(0)
 
@@ -23,12 +24,15 @@ editor = u.get_editor_subsystem(u.UnrealEditorSubsystem)
 deadline = time.monotonic() + 480
 points = dict(normal=u.Vector(-350, 50, 100), dry=u.Vector(-350, 550, 100))
 report = dict(result="RUNNING", failedStep=None, gpu=[], samples=[], screenshots=False, visualQuality="NOT_RUN")
+lighting = report['SH01'] = dict(result='RUNNING')
 offset = 0
 step = 'load'
 probe = None
 
 
 def stop(error=None):
+    if error and lighting['result'] == 'RUNNING':
+        lighting.update(result='FAIL', failedStep=step)
     report.update(result="FAIL" if error else "PASS", failedStep=step if error else None, error=error)
     (folder / 'observations.json').write_text(json.dumps(report, indent=2), encoding='utf-8')
     if levels.is_in_play_in_editor():
@@ -77,6 +81,9 @@ def tick(_):
                 if row['event'] == 'world_failed':
                     step = row['step']
                     return stop('world setup')
+                if row['event'] == 'lighting_sample':
+                    step = 'SH01_' + row['stage'] + '_' + row['turn']
+                    sample_lighting(editor, light_probe, row, lighting)
                 if row['event'] == 'visual_sample':
                     report['samples'].append(row)
                     if row['preset'] == '1':
@@ -86,6 +93,8 @@ def tick(_):
                     step = row['failedStep']
                     if row['result'] != 'PASS':
                         return stop(row)
+                    step = 'SH01_rotation_matrix'
+                    check_lighting(lighting)
                     step = 'matrix'
                     assert row['map'].endswith('L_BossMeadow')
                     expected = {'morning': (6, 0, -15, 1), 'sunset': (3, 0, -4, -.2),
@@ -112,9 +121,15 @@ def tick(_):
 u.EditorPythonScripting.set_keep_python_script_alive(True)
 try:
     probe = build_probe()
+    step = 'SH01_graph'
+    light_probe = build_lighting_probe(lighting)
+    step = 'load_map'
     if not levels.load_level('/Game/BossEncounter/Maps/L_BossMeadow'):
         raise RuntimeError('level load')
+    step = 'SH01_editor_fallback'
+    check_fallback(editor, light_probe, lighting)
+    step = 'start_pie'
     levels.editor_request_begin_play()
-    handle = u.register_ticker_callback(tick, .04)
+    handle = u.register_ticker_callback(tick, 0.0)
 except Exception:
     stop(traceback.format_exc())

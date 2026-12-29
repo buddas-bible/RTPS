@@ -24,11 +24,18 @@ def preview(time_of_day):
     sun, = [actor for actor in lights if actor.actor_has_tag("MeadowSun")]
     moon, = [actor for actor in lights if actor.actor_has_tag("MeadowMoon")]
     sun.set_actor_rotation(u.Rotator(pitch=pitch, yaw=yaw, roll=0), False)
+    moon.set_actor_rotation(u.Rotator(pitch=-29 if moon_power else -4, yaw=yaw-180, roll=0), False)
     sunlight = sun.get_component_by_class(u.DirectionalLightComponent)
     moonlight = moon.get_component_by_class(u.DirectionalLightComponent)
     sunlight.set_temperature(temperature)
     sunlight.set_intensity(power)
     moonlight.set_intensity(moon_power)
+    # Manual PIE studies bypass the HP-driven lighting director.
+    lighting = u.load_asset("/Game/Materials/MPC_MeadowLighting")
+    for name, actor, weight in (("SunDir", sun, power), ("MoonDir", moon, moon_power),
+                                ("KeyDir", moon if moon_power else sun, 1)):
+        ray = actor.get_actor_forward_vector()
+        u.MaterialLibrary.set_vector_parameter_value(world, lighting, name, u.LinearColor(-ray.x, -ray.y, -ray.z, weight))
     sky = one(u.SkyLight).get_component_by_class(u.SkyLightComponent)
     sky.set_intensity(sky_power)
     fog = one(u.ExponentialHeightFog).get_component_by_class(u.ExponentialHeightFogComponent)

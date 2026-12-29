@@ -31,6 +31,8 @@ void URTPSMeadowDirector::SetupSky()
     for (auto* A:TActorRange<AExponentialHeightFog>(W)) Fog=A->GetComponent();
     for (auto* A:TActorRange<APostProcessVolume>(W)) Volume=A;
     Wind=LoadObject<UMaterialParameterCollection>(nullptr,TEXT("/Game/Materials/MPC_Wind.MPC_Wind"));
+    MeadowLighting=LoadObject<UMaterialParameterCollection>(nullptr,
+        TEXT("/Game/Materials/MPC_MeadowLighting.MPC_MeadowLighting"));
     auto Bed=[&](const TCHAR* Path)
     {
         auto* Sound=LoadObject<USoundWave>(nullptr,Path);
@@ -38,7 +40,7 @@ void URTPSMeadowDirector::SetupSky()
     };
     DayBed=Bed(TEXT("/Game/BossEncounter/Direction/S_MeadowDay.S_MeadowDay"));
     NightBed=Bed(TEXT("/Game/BossEncounter/Direction/S_MeadowNight.S_MeadowNight"));
-    if (!Sun || !Moon || !Sky || !Fog || !Volume || !Wind)
+    if (!Sun || !Moon || !Sky || !Fog || !Volume || !Wind || !MeadowLighting)
     {
         UE_LOG(LogTemp,Error,TEXT("Meadow lighting rig is incomplete"));
         return;

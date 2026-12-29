@@ -16,6 +16,8 @@
 #include "Grass/RTPSVegetationGridSubsystem.h"
 #include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialParameterCollection.h"
+#include "Materials/MaterialParameterCollectionInstance.h"
 #include "Misc/CommandLine.h"
 
 // Controlled lighting study: keep a fixed lens and actor positions. B13 tests HP-driven timing.
@@ -56,7 +58,7 @@ struct FRTPSVisualProbe
         if (Stage<0)
         {
             B15_TEST("world",W->WorldType==EWorldType::PIE && D.bReady && Grid && PC.MeadowHUD);
-            B15_TEST("passes",D.MeadowGrade && D.DuelInk);
+            B15_TEST("passes",D.MeadowGrade && D.DuelInk && D.MeadowLighting);
             const auto& Layers=D.Volume->Settings.WeightedBlendables.Array;
             auto Has=[&](UMaterialInstanceDynamic* M)
             {
@@ -106,6 +108,44 @@ struct FRTPSVisualProbe
             return;
         }
         Travel=FMath::Max(Travel,float(FVector::Distance(Start,Tip())));
+        // SH01. Change only one light at a time. Leave several rendered frames
+        // between publishing the MPC and the editor's numerical shader readback.
+        const auto* Lighting=W->GetParameterCollectionInstance(D.MeadowLighting);
+        if (Stage<3 && Age<=21)
+        {
+            if (Age==7 || Age==14 || Age==21)
+            {
+                D.Light(Times[Stage]);
+                if (Age!=21)
+                {
+                    auto* Source=Age==7 ? D.Sun.Get() : D.Moon.Get();
+                    Source->AddWorldRotation(FRotator(0,180,0));
+                    D.UpdatePalette();
+                }
+            }
+            if (Age==4 || Age==11 || Age==18)
+            {
+                FLinearColor SunDir,MoonDir,KeyDir;
+                auto Matches=[](const FLinearColor& V,const UDirectionalLightComponent* Source)
+                {
+                    return FVector(V.R,V.G,V.B).Equals(-Source->GetForwardVector(),.0001)
+                        && FMath::IsNearlyEqual(V.A,Source->Intensity);
+                };
+                B15_TEST("sun_mpc",Lighting->GetVectorParameterValue(TEXT("SunDir"),SunDir) && Matches(SunDir,D.Sun));
+                B15_TEST("moon_mpc",Lighting->GetVectorParameterValue(TEXT("MoonDir"),MoonDir) && Matches(MoonDir,D.Moon));
+                const FVector Expected=-(Stage<2 ? D.Sun : D.Moon)->GetForwardVector();
+                B15_TEST("key_mpc",Lighting->GetVectorParameterValue(TEXT("KeyDir"),KeyDir) && KeyDir.A==1.f &&
+                    FVector(KeyDir.R,KeyDir.G,KeyDir.B).Equals(Expected,.0001));
+                RTPSRuntimeTest::Emit(TEXT("lighting_sample"),{
+                    {TEXT("stage"),VisualStageNames[Stage]},
+                    {TEXT("turn"),Age==4 ? TEXT("none") : Age==11 ? TEXT("sun") : TEXT("moon")},
+                    {TEXT("sunDir"),SunDir.ToString()},{TEXT("moonDir"),MoonDir.ToString()},
+                    {TEXT("keyDir"),KeyDir.ToString()},
+                    {TEXT("threshold"),LexToString(D.MeadowGrade->K2_GetScalarParameterValue(TEXT("KeyThreshold")))},
+                    {TEXT("feather"),LexToString(D.MeadowGrade->K2_GetScalarParameterValue(TEXT("Feather")))}});
+            }
+            return;
+        }
         if (Age!=24 && Age!=50) return;
         const int32 Preset=Age==24 ? 0 : 1;
         const auto* View=PC.PlayerCameraManager.Get();
@@ -119,7 +159,8 @@ struct FRTPSVisualProbe
         B15_TEST("hud",UI.IsVisible() && UI.Applied.Active==Preset && UI.ReadElement(TEXT("HeroHP")).bShown &&
             UI.ReadElement(TEXT("BossHP")).bShown && UI.Parts.FindChecked(TEXT("BossHP")).Bounds.GetSize().X>0);
         auto Scalar=[](UMaterialInstanceDynamic* MID,const TCHAR* Name){return MID->K2_GetScalarParameterValue(Name);};
-        const auto Key=D.MeadowGrade->K2_GetVectorParameterValue(TEXT("KeyDir"));
+        FLinearColor Key;
+        B15_TEST("key_binding",Lighting->GetVectorParameterValue(TEXT("KeyDir"),Key) && Key.A==1.f);
         const FVector Expected=-(Stage<2 ? D.Sun : D.Moon)->GetForwardVector();
         B15_TEST("key_direction",FVector(Key.R,Key.G,Key.B).Equals(Expected,.005));
         B15_TEST("windup",B.Tell && !B.bAttacking && Scalar(D.DuelInk,TEXT("Windup"))>.99f);

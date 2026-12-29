@@ -4,7 +4,10 @@
 #include "Components/DirectionalLightComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/PostProcessVolume.h"
+#include "Engine/World.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialParameterCollection.h"
+#include "Materials/MaterialParameterCollectionInstance.h"
 
 void URTPSMeadowDirector::SetupPalette()
 {
@@ -48,12 +51,20 @@ void URTPSMeadowDirector::SetupPalette()
 
 void URTPSMeadowDirector::UpdatePalette()
 {
-    if (!MeadowGrade || !DuelInk) return;
     const float Dusk=FMath::SmoothStep(.25f,.45f,Display);
     const float Night=FMath::SmoothStep(.45f,.50f,Display);
     // Spherical interpolation avoids a collapsed light direction at the horizon.
     const FVector Key=-FQuat::Slerp(Sun->GetComponentQuat(),Moon->GetComponentQuat(),Night).GetForwardVector();
-    MeadowGrade->SetVectorParameterValue(TEXT("KeyDir"),FLinearColor(Key.X,Key.Y,Key.Z));
+    // World space, surface to light. KeyDir.a enables the override only in this world.
+    auto* Lighting=GetWorld()->GetParameterCollectionInstance(MeadowLighting);
+    auto Publish=[Lighting](FName Name,const FVector& Toward,float W)
+    {
+        Lighting->SetVectorParameterValue(Name,FLinearColor(Toward.X,Toward.Y,Toward.Z,W));
+    };
+    Publish(TEXT("SunDir"),-Sun->GetForwardVector(),Sun->Intensity);
+    Publish(TEXT("MoonDir"),-Moon->GetForwardVector(),Moon->Intensity);
+    Publish(TEXT("KeyDir"),Key,1.f);
+    if (!MeadowGrade || !DuelInk) return;
     MeadowGrade->SetScalarParameterValue(TEXT("Bands"),.63f+.16f*Night);
     MeadowGrade->SetScalarParameterValue(TEXT("Feather"),.17f-.06f*Night);
     MeadowGrade->SetScalarParameterValue(TEXT("KeyThreshold"),.11f-.23f*Night);

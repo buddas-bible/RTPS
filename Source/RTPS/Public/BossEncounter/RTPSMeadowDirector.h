@@ -33,6 +33,7 @@ private:
     UPROPERTY() TObjectPtr<class UExponentialHeightFogComponent> Fog;
     UPROPERTY() TObjectPtr<class APostProcessVolume> Volume;
     UPROPERTY() TObjectPtr<class UMaterialParameterCollection> Wind;
+    UPROPERTY() TObjectPtr<UMaterialParameterCollection> MeadowLighting;
     UPROPERTY() TObjectPtr<class UAudioComponent> DayBed;
     UPROPERTY() TObjectPtr<UAudioComponent> NightBed;
     UPROPERTY() TObjectPtr<class UPointLightComponent> FireLight;

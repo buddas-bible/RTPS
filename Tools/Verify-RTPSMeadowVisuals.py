@@ -1,4 +1,4 @@
-"""B15 and SH01-02. Numeric probes only. No scene capture or viewport readback."""
+"""B15 and SH01-03. Numeric probes only. No scene capture or viewport readback."""
 import json
 import re
 import sys
@@ -11,6 +11,7 @@ import unreal as u
 sys.path.insert(0, str(Path(u.Paths.convert_relative_path_to_full(u.Paths.project_dir())) / "Tools"))
 try:
     from RTPSGrassFireProbe import build_probe, read_state
+    import RTPSMeadowLeafProbe as leaf
     from RTPSMeadowLightingProbe import (build_lighting_probe, check_fallback, sample_lighting,
                                          check_lighting, sample_ramp, check_controls)
 finally:
@@ -27,6 +28,7 @@ points = dict(normal=u.Vector(-350, 50, 100), dry=u.Vector(-350, 550, 100))
 report = dict(result="RUNNING", failedStep=None, gpu=[], samples=[], screenshots=False, visualQuality="NOT_RUN")
 lighting = report['SH01'] = dict(result='RUNNING')
 ramp = report['SH02'] = dict(result='RUNNING', normals=['shadow', 'threshold', 'highlight'])
+blades = report['SH03'] = dict(result='RUNNING')
 control_test = None
 offset = 0
 step = 'load'
@@ -34,6 +36,8 @@ probe = None
 
 
 def stop(error=None):
+    if error and blades['result'] == 'RUNNING':
+        blades.update(result='FAIL', failedStep=step)
     if control_test:
         control_test.close()
     if error and ramp['result'] == 'RUNNING':
@@ -106,12 +110,20 @@ def tick(_):
                     if row['preset'] == '1':
                         step = 'gpu_' + row['stage']
                         sample_grass(row['stage'])
+                        world = editor.get_game_world()
+                        if row['stage'] == 'morning':
+                            step = 'SH03_geometry'
+                            leaf.sample_shape(world, leaf_probes, blades, points['normal'])
+                        step = 'SH03_light_' + row['stage']
+                        leaf.sample_light(world, leaf_probes, blades, row['stage'], points['normal'])
                 if row['event'] == 'visual_result':
                     step = row['failedStep']
                     if row['result'] != 'PASS':
                         return stop(row)
                     step = 'SH01_rotation_matrix'
                     check_lighting(lighting)
+                    step = 'SH03_transmission'
+                    leaf.finish(blades)
                     step = 'matrix'
                     assert row['map'].endswith('L_BossMeadow')
                     expected = {'morning': (6, 0, -15, 1), 'sunset': (3, 0, -4, -.2),
@@ -142,6 +154,8 @@ try:
     probe = build_probe()
     step = 'SH02_graph'
     light_probe = build_lighting_probe(lighting, ramp)
+    step = 'SH03_graph'
+    leaf_probes = leaf.build(blades)
     step = 'load_map'
     if not levels.load_level('/Game/BossEncounter/Maps/L_BossMeadow'):
         raise RuntimeError('level load')

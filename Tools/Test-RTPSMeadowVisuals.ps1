@@ -31,12 +31,13 @@ try {
     $step='editor_exit'
     if ($child.ExitCode -ne 0) {throw "Exit $($child.ExitCode)"}
     $step='shader'
-    $errors=@(Select-String -Path $log -Pattern 'Failed to compile Material .*MI?_PP_(DuelInk|Meadow)|LogShaderCompilers: Error|LogMaterial: Error|Missing cel lighting pass')
+    $errors=@(Select-String -Path $log -Pattern 'Failed to compile Material|LogShaderCompilers: Error|LogMaterial: Error|Missing cel lighting pass')
     if ($errors.Count) {throw $errors[0].Line}
     $step='observations'
     $obs=Get-Content "$dir/observations.json" -Raw -Encoding UTF8|ConvertFrom-Json
     $report.SH01=$obs.SH01
     $report.SH02=$obs.SH02
+    $report.SH03=$obs.SH03
     $report.samples=$obs.samples
     $report.gpu=$obs.gpu
     if ($obs.result -ne 'PASS') { $step=$obs.failedStep; throw ($obs.error|Out-String) }
@@ -46,6 +47,9 @@ try {
         throw 'Incomplete SH02 ramp matrix'
     }
     if ($report.samples.Count -ne 8 -or $report.gpu.Count -ne 4) {throw 'Incomplete matrix'}
+    if ($report.SH03.result -ne 'PASS' -or $report.SH03.lighting.Count -ne 4 -or $report.SH03.cases.Count -ne 9) {
+        throw 'Incomplete SH03 leaf checks'
+    }
     $report.result='PASS'
 } catch {
     $report.result='FAIL'

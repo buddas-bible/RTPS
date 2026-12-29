@@ -37,6 +37,10 @@ def preview(time_of_day):
                                 ("KeyDir", moon if moon_power else sun, 1)):
         ray = actor.get_actor_forward_vector()
         u.MaterialLibrary.set_vector_parameter_value(world, lighting, name, u.LinearColor(-ray.x, -ray.y, -ray.z, weight))
+    for grid in u.ObjectIterator(u.RTPSVegetationGridSubsystem):
+        if grid.get_outer() == world:
+            grid.set_meadow_leaf_lighting(u.MaterialLibrary.get_vector_parameter_value(world, lighting, "KeyDir"),
+                                          2 if moon_power else 1)
     sky = one(u.SkyLight).get_component_by_class(u.SkyLightComponent)
     sky.set_intensity(sky_power)
     fog = one(u.ExponentialHeightFog).get_component_by_class(u.ExponentialHeightFogComponent)

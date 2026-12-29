@@ -5,6 +5,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/PostProcessVolume.h"
 #include "Engine/World.h"
+#include "Grass/RTPSVegetationGridSubsystem.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialParameterCollectionInstance.h"
@@ -67,6 +68,8 @@ void URTPSMeadowDirector::UpdatePalette()
     // Adjacent row centers in T_MeadowCelRamp. Leave the artist's per-row tint
     // and contrast overrides in the collection untouched.
     Lighting->SetScalarParameterValue(TEXT("RampPhase"),Dusk+Night);
+    if (auto* Grass=GetWorld()->GetSubsystem<URTPSVegetationGridSubsystem>())
+        Grass->SetMeadowLeafLighting(FLinearColor(Key.X,Key.Y,Key.Z),Dusk+Night);
     if (!MeadowGrade || !DuelInk) return;
     MeadowGrade->SetScalarParameterValue(TEXT("Bands"),.63f+.16f*Night);
     MeadowGrade->SetScalarParameterValue(TEXT("Feather"),.17f-.06f*Night);

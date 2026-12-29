@@ -193,6 +193,10 @@ struct FRTPSBladeFireProbe
             Step=6;
             return;
         case 6:
+            // Fire damage can trigger the critical HP transition during a long
+            // recovery and bring NextGust forward again. Isolate this strike
+            // until the original pressure sample has been read back.
+            if (Hot && AI.NextGust < Resume) AI.NextGust=Resume+10;
             if (Now<Resume) return;
             CHECK_BLADE("slash_recovery",Recovered(*H,Now));
             if (!Hot)

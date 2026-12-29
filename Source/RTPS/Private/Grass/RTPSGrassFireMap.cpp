@@ -71,6 +71,24 @@ void URTPSVegetationGridSubsystem::UpdateRootIndices(UInstancedStaticMeshCompone
     Roots->Keys.RemoveAtSwap(Removed, 1, EAllowShrinking::No);
 }
 
+// The leaf shader already uses both collection slots. Publish once per shared
+// material, including materials first created after a PCG rebuild.
+void URTPSVegetationGridSubsystem::SetMeadowLeafLighting(FLinearColor KeyDirection, float Phase)
+{
+    LeafKey = KeyDirection;
+    LeafPhase = Phase;
+    for (const auto& Pair : FireMaterials)
+    {
+        if (Pair.Value) ApplyLeafLighting(*Pair.Value);
+    }
+}
+
+void URTPSVegetationGridSubsystem::ApplyLeafLighting(UMaterialInstanceDynamic& Material) const
+{
+    Material.SetVectorParameterValue(TEXT("Meadow Leaf Key"), LeafKey);
+    Material.SetScalarParameterValue(TEXT("Meadow Leaf Phase"), LeafPhase);
+}
+
 void URTPSVegetationGridSubsystem::SetBendField(UTextureRenderTarget2D* Target, float InverseExtent)
 {
     BendField = Target;
@@ -108,6 +126,7 @@ void URTPSVegetationGridSubsystem::BindFireState(UInstancedStaticMeshComponent& 
     if (!Material)
     {
         Material = UMaterialInstanceDynamic::Create(Source, this);
+        if (LeafPhase >= 0.f) ApplyLeafLighting(*Material);
         Material->SetTextureParameterValue(TEXT("GrassFireState"), FireStateTexture);
         if (BendField)
         {

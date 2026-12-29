@@ -177,6 +177,9 @@ public:
 
     void SetBendField(class UTextureRenderTarget2D* Target, float InverseExtent);
 
+    UFUNCTION(BlueprintCallable, Category="Grass|Lighting")
+    void SetMeadowLeafLighting(FLinearColor KeyDirection, float Phase);
+
     static const UMaterialInterface* GetGrassMaterial(
         const UInstancedStaticMeshComponent& Component );
 
@@ -326,6 +329,9 @@ private:
 #endif
     UPROPERTY(Transient)
     TMap<TObjectPtr<UMaterialInterface>, TObjectPtr<class UMaterialInstanceDynamic>> FireMaterials;
+    FLinearColor LeafKey = FLinearColor::Black;
+    float LeafPhase = -1.f;
+    void ApplyLeafLighting(UMaterialInstanceDynamic& Material) const;
     void BindFireState(UInstancedStaticMeshComponent& Component);
     bool WriteFireState(FIntPoint Coordinates, bool bConsumed);
     void QueueConsumed(FIntPoint Coordinates);

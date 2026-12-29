@@ -1,4 +1,4 @@
-"""B15. Read only mask texels. No scene capture, viewport readback or image output."""
+"""B15 and SH01-02. Numeric probes only. No scene capture or viewport readback."""
 import json
 import re
 import sys
@@ -11,7 +11,8 @@ import unreal as u
 sys.path.insert(0, str(Path(u.Paths.convert_relative_path_to_full(u.Paths.project_dir())) / "Tools"))
 try:
     from RTPSGrassFireProbe import build_probe, read_state
-    from RTPSMeadowLightingProbe import build_lighting_probe, check_fallback, sample_lighting, check_lighting
+    from RTPSMeadowLightingProbe import (build_lighting_probe, check_fallback, sample_lighting,
+                                         check_lighting, sample_ramp, check_controls)
 finally:
     sys.path.pop(0)
 
@@ -25,12 +26,18 @@ deadline = time.monotonic() + 480
 points = dict(normal=u.Vector(-350, 50, 100), dry=u.Vector(-350, 550, 100))
 report = dict(result="RUNNING", failedStep=None, gpu=[], samples=[], screenshots=False, visualQuality="NOT_RUN")
 lighting = report['SH01'] = dict(result='RUNNING')
+ramp = report['SH02'] = dict(result='RUNNING', normals=['shadow', 'threshold', 'highlight'])
+control_test = None
 offset = 0
 step = 'load'
 probe = None
 
 
 def stop(error=None):
+    if control_test:
+        control_test.close()
+    if error and ramp['result'] == 'RUNNING':
+        ramp.update(result='FAIL', failedStep=step)
     if error and lighting['result'] == 'RUNNING':
         lighting.update(result='FAIL', failedStep=step)
     report.update(result="FAIL" if error else "PASS", failedStep=step if error else None, error=error)
@@ -65,10 +72,16 @@ def sample_grass(stage):
 
 
 def tick(_):
-    global offset, step
+    global offset, step, control_test
     try:
         if time.monotonic() > deadline:
             return stop('timeout')
+        if control_test:
+            try:
+                next(control_test)
+                return True
+            except StopIteration:
+                return stop()
         if not events.exists():
             return True
         with events.open('rb') as f:
@@ -82,8 +95,12 @@ def tick(_):
                     step = row['step']
                     return stop('world setup')
                 if row['event'] == 'lighting_sample':
-                    step = 'SH01_' + row['stage'] + '_' + row['turn']
-                    sample_lighting(editor, light_probe, row, lighting)
+                    step = 'SH02_' + row['stage'] + '_' + row['turn']
+                    sample_lighting(editor, light_probe, row, lighting, ramp)
+                if row['event'] == 'ramp_transition':
+                    step = 'SH02_transition_' + row['stage']
+                    sample_ramp(editor.get_game_world(), light_probe, ramp, round(float(row['phase']), 4),
+                                float(row['threshold']), float(row['feather']))
                 if row['event'] == 'visual_sample':
                     report['samples'].append(row)
                     if row['preset'] == '1':
@@ -112,7 +129,9 @@ def tick(_):
                         assert float(r['night']) == float(r['stage'] in ('moon_only', 'mass_fire'))
                         assert float(r['flame']) == float(r['stage'] == 'mass_fire')
                         assert float(r['windup']) == 1 and float(r['bands']) > .6 and float(r['ink']) > 0
-                    return stop()
+                    step = 'SH02_controls'
+                    control_test = check_controls(editor.get_game_world(), light_probe, ramp)
+                    return True
         return True
     except Exception:
         return stop(traceback.format_exc())
@@ -121,8 +140,8 @@ def tick(_):
 u.EditorPythonScripting.set_keep_python_script_alive(True)
 try:
     probe = build_probe()
-    step = 'SH01_graph'
-    light_probe = build_lighting_probe(lighting)
+    step = 'SH02_graph'
+    light_probe = build_lighting_probe(lighting, ramp)
     step = 'load_map'
     if not levels.load_level('/Game/BossEncounter/Maps/L_BossMeadow'):
         raise RuntimeError('level load')

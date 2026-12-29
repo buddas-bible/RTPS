@@ -64,6 +64,9 @@ void URTPSMeadowDirector::UpdatePalette()
     Publish(TEXT("SunDir"),-Sun->GetForwardVector(),Sun->Intensity);
     Publish(TEXT("MoonDir"),-Moon->GetForwardVector(),Moon->Intensity);
     Publish(TEXT("KeyDir"),Key,1.f);
+    // Adjacent row centers in T_MeadowCelRamp. Leave the artist's per-row tint
+    // and contrast overrides in the collection untouched.
+    Lighting->SetScalarParameterValue(TEXT("RampPhase"),Dusk+Night);
     if (!MeadowGrade || !DuelInk) return;
     MeadowGrade->SetScalarParameterValue(TEXT("Bands"),.63f+.16f*Night);
     MeadowGrade->SetScalarParameterValue(TEXT("Feather"),.17f-.06f*Night);

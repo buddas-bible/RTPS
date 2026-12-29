@@ -32,6 +32,7 @@ def preview(time_of_day):
     moonlight.set_intensity(moon_power)
     # Manual PIE studies bypass the HP-driven lighting director.
     lighting = u.load_asset("/Game/Materials/MPC_MeadowLighting")
+    u.MaterialLibrary.set_scalar_parameter_value(world, lighting, "RampPhase", 2 if moon_power else 1)
     for name, actor, weight in (("SunDir", sun, power), ("MoonDir", moon, moon_power),
                                 ("KeyDir", moon if moon_power else sun, 1)):
         ray = actor.get_actor_forward_vector()

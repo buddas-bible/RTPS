@@ -146,6 +146,19 @@ struct FRTPSVisualProbe
             }
             return;
         }
+        // SH02. Sample the two real half-way blends between the preset checks.
+        if (Stage<2 && Age==28) D.Light(Stage==0 ? .35f : .475f);
+        if (Stage<2 && Age==32)
+        {
+            float Phase=0;
+            B15_TEST("ramp_transition",Lighting->GetScalarParameterValue(TEXT("RampPhase"),Phase) &&
+                FMath::IsNearlyEqual(Phase,Stage+.5f,.0001f));
+            RTPSRuntimeTest::Emit(TEXT("ramp_transition"),{
+                {TEXT("stage"),VisualStageNames[Stage]},{TEXT("phase"),LexToString(Phase)},
+                {TEXT("threshold"),LexToString(D.MeadowGrade->K2_GetScalarParameterValue(TEXT("KeyThreshold")))},
+                {TEXT("feather"),LexToString(D.MeadowGrade->K2_GetScalarParameterValue(TEXT("Feather")))}});
+        }
+        if (Stage<2 && Age==36) D.Light(Times[Stage]);
         if (Age!=24 && Age!=50) return;
         const int32 Preset=Age==24 ? 0 : 1;
         const auto* View=PC.PlayerCameraManager.Get();

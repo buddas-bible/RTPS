@@ -36,11 +36,15 @@ try {
     $step='observations'
     $obs=Get-Content "$dir/observations.json" -Raw -Encoding UTF8|ConvertFrom-Json
     $report.SH01=$obs.SH01
+    $report.SH02=$obs.SH02
     $report.samples=$obs.samples
     $report.gpu=$obs.gpu
     if ($obs.result -ne 'PASS') { $step=$obs.failedStep; throw ($obs.error|Out-String) }
     $step='complete'
     if ($report.SH01.result -ne 'PASS' -or $report.SH01.samples.Count -ne 9) {throw 'Incomplete SH01 lighting matrix'}
+    if ($report.SH02.result -ne 'PASS' -or $report.SH02.samples.Count -ne 3 -or $report.SH02.transitions.Count -ne 2) {
+        throw 'Incomplete SH02 ramp matrix'
+    }
     if ($report.samples.Count -ne 8 -or $report.gpu.Count -ne 4) {throw 'Incomplete matrix'}
     $report.result='PASS'
 } catch {

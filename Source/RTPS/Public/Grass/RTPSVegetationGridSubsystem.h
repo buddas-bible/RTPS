@@ -322,6 +322,7 @@ private:
     FTimerHandle TypeRefreshTimer;
     void ScheduleGrassTypeRefresh();
     void RefreshGrassTypes();
+    void BindGroundMaps(ULevel* AddedLevel = nullptr);
 #if WITH_EDITOR
     TWeakObjectPtr<UMaterialInterface> PreviewGrass;
     FTSTicker::FDelegateHandle PreviewRefresh;

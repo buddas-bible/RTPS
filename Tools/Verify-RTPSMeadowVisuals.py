@@ -1,4 +1,4 @@
-"""B15 and SH01-03. Numeric probes only. No scene capture or viewport readback."""
+"""B15 and SH01-04. Numeric probes only. No scene capture or viewport readback."""
 import json
 import re
 import sys
@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(u.Paths.convert_relative_path_to_full(u.Paths.projec
 try:
     from RTPSGrassFireProbe import build_probe, read_state
     import RTPSMeadowLeafProbe as leaf
+    import RTPSMeadowGroundProbe as ground
     from RTPSMeadowLightingProbe import (build_lighting_probe, check_fallback, sample_lighting,
                                          check_lighting, sample_ramp, check_controls)
 finally:
@@ -29,6 +30,7 @@ report = dict(result="RUNNING", failedStep=None, gpu=[], samples=[], screenshots
 lighting = report['SH01'] = dict(result='RUNNING')
 ramp = report['SH02'] = dict(result='RUNNING', normals=['shadow', 'threshold', 'highlight'])
 blades = report['SH03'] = dict(result='RUNNING')
+soil = report['SH04'] = dict(result='RUNNING')
 control_test = None
 offset = 0
 step = 'load'
@@ -36,6 +38,8 @@ probe = None
 
 
 def stop(error=None):
+    if error and soil['result'] == 'RUNNING':
+        soil.update(result='FAIL', failedStep=step)
     if error and blades['result'] == 'RUNNING':
         blades.update(result='FAIL', failedStep=step)
     if control_test:
@@ -75,6 +79,14 @@ def sample_grass(stage):
         assert result[label]["kind"] == label and result[label]["byte"] == dict(normal=85, dry=170)[label], result
 
 
+def finish_controls(world):
+    global step
+    yield from check_controls(world, light_probe, ramp)
+    step = 'SH04_ground_states'
+    night = next(r for r in report['samples'] if r['stage'] == 'mass_fire')
+    yield from ground.finish(world, ground_probe, soil, night, points, unpainted)
+
+
 def tick(_):
     global offset, step, control_test
     try:
@@ -111,6 +123,9 @@ def tick(_):
                         step = 'gpu_' + row['stage']
                         sample_grass(row['stage'])
                         world = editor.get_game_world()
+                        if row['stage'] != 'mass_fire':
+                            step = 'SH04_palette'
+                            ground.palette(world, ground_probe, soil, row, points)
                         if row['stage'] == 'morning':
                             step = 'SH03_geometry'
                             leaf.sample_shape(world, leaf_probes, blades, points['normal'])
@@ -142,7 +157,7 @@ def tick(_):
                         assert float(r['flame']) == float(r['stage'] == 'mass_fire')
                         assert float(r['windup']) == 1 and float(r['bands']) > .6 and float(r['ink']) > 0
                     step = 'SH02_controls'
-                    control_test = check_controls(editor.get_game_world(), light_probe, ramp)
+                    control_test = finish_controls(editor.get_game_world())
                     return True
         return True
     except Exception:
@@ -156,9 +171,14 @@ try:
     light_probe = build_lighting_probe(lighting, ramp)
     step = 'SH03_graph'
     leaf_probes = leaf.build(blades)
+    step = 'SH04_graph'
+    ground_probe = ground.build(soil)
     step = 'load_map'
     if not levels.load_level('/Game/BossEncounter/Maps/L_BossMeadow'):
         raise RuntimeError('level load')
+    step = 'SH04_unpainted'
+    unpainted = ground.unpainted_cells(editor.get_editor_world())
+    soil['unpaintedCellCount'] = len(unpainted)
     step = 'SH01_editor_fallback'
     check_fallback(editor, light_probe, lighting)
     step = 'start_pie'

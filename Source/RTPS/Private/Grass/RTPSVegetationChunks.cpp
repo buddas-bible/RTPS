@@ -152,6 +152,7 @@ void URTPSVegetationGridSubsystem::OnLevelAdded(ULevel* Level, UWorld* World)
 		return;
 	}
 	bSpatialIndexDirty = true;
+	BindGroundMaps(Level);
 	InvalidateDistribution();
 	for (AActor* Actor : Level->Actors)
 	{

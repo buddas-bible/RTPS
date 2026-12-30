@@ -6,7 +6,11 @@
 #include "Grass/RTPSGrassLandscapeData.h"
 #include "PCGComponent.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "Grass/RTPSGrassStumpSubsystem.h"
+#include "LandscapeComponent.h"
+#include "LandscapeProxy.h"
+#include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
 namespace
@@ -101,6 +105,49 @@ void URTPSVegetationGridSubsystem::SetBendField(UTextureRenderTarget2D* Target, 
     }
 }
 
+// Landscape uses a separate material instance per component and LOD. Share the
+// leaf textures, including their incremental updates, without modifying saved tiles.
+void URTPSVegetationGridSubsystem::BindGroundMaps(ULevel* AddedLevel)
+{
+    UWorld* World = GetWorld();
+    if (!World->IsGameWorld() || (!GrassTypeTexture && !FireStateTexture)) return;
+
+    for (ALandscapeProxy* Proxy : TActorRange<ALandscapeProxy>(World))
+    {
+        if ((AddedLevel && Proxy->GetLevel() != AddedLevel) || Proxy->LandscapeComponents.IsEmpty()) continue;
+        UMaterialInterface* Ground = Proxy->GetLandscapeMaterial();
+        UTexture* Placeholder = nullptr;
+        if (!Ground || !Ground->GetTextureParameterValue(FMaterialParameterInfo(TEXT("GrassTypeMap")), Placeholder)) continue;
+
+        // The cooked map can predate dynamic landscape materials. Already registered
+        // components need the same LOD array that OnRegister builds for new ones.
+        const bool bEnable = !Proxy->bUseDynamicMaterialInstance;
+        for (ULandscapeComponent* Tile : Proxy->LandscapeComponents)
+        {
+            if (!IsValid(Tile) || !Tile->IsRegistered()) continue;
+            auto& MIDs = Tile->MaterialInstancesDynamic;
+            if (bEnable)
+            {
+                MIDs.Reset(Tile->MaterialInstances.Num());
+                for (UMaterialInstanceConstant* Parent : Tile->MaterialInstances)
+                    MIDs.Add(UMaterialInstanceDynamic::Create(Parent, Tile));
+            }
+            for (UMaterialInstanceDynamic* MID : MIDs)
+            {
+                if (!MID) continue;
+                if (GrassTypeTexture) MID->SetTextureParameterValue(TEXT("GrassTypeMap"), GrassTypeTexture);
+                if (FireStateTexture) MID->SetTextureParameterValue(TEXT("GrassFireState"), FireStateTexture);
+            }
+        }
+        if (bEnable)
+        {
+            Proxy->bUseDynamicMaterialInstance = true;
+            for (ULandscapeComponent* Tile : Proxy->LandscapeComponents)
+                if (IsValid(Tile) && Tile->IsRegistered()) Tile->MarkRenderStateDirty();
+        }
+    }
+}
+
 void URTPSVegetationGridSubsystem::BindFireState(UInstancedStaticMeshComponent& Component)
 {
     if (!GetWorld()->IsGameWorld() || !FApp::CanEverRender() || GetWorld()->GetNetMode() == NM_DedicatedServer) return;
@@ -121,6 +168,7 @@ void URTPSVegetationGridSubsystem::BindFireState(UInstancedStaticMeshComponent& 
         FireStateTexture->Filter = TF_Nearest;
         FireStateTexture->NeverStream = true;
         FireStateTexture->UpdateResource();
+        BindGroundMaps();
     }
     auto& Material = FireMaterials.FindOrAdd(Source);
     if (!Material)
@@ -310,6 +358,7 @@ void URTPSVegetationGridSubsystem::RefreshGrassTypes()
         GrassTypeTexture->Filter = TF_Nearest;
         GrassTypeTexture->NeverStream = true;
         GrassTypeTexture->UpdateResource();
+        BindGroundMaps();
         for (const auto& Material : FireMaterials)
             if (Material.Value) Material.Value->SetTextureParameterValue(TEXT("GrassTypeMap"), GrassTypeTexture);
 #if WITH_EDITOR

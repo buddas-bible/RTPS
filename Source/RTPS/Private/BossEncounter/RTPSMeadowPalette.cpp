@@ -9,29 +9,42 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialParameterCollectionInstance.h"
+#include "Misc/CommandLine.h"
 
 void URTPSMeadowDirector::SetupPalette()
 {
     // Keep the map's existing blend weight and every unrelated blendable.
     auto& Settings=Volume->Settings;
+    // Only the fixed B16 benchmark may opt into SH04 or isolate either old pass.
+    FString Comparison;
+#if UE_BUILD_DEVELOPMENT
+    if (FParse::Param(FCommandLine::Get(),TEXT("MeadowBench")))
+        FParse::Value(FCommandLine::Get(),TEXT("MeadowPass="),Comparison);
+#endif
+    const bool GradeOnly=Comparison==TEXT("Grade");
+    const bool InkOnly=Comparison==TEXT("Ink");
+    const bool Split=GradeOnly || InkOnly || Comparison==TEXT("Split");
+    auto* Pass=LoadObject<UMaterialInterface>(nullptr,Split ?
+        TEXT("/Game/BossEncounter/Direction/M_PP_DuelInk.M_PP_DuelInk") :
+        TEXT("/Game/BossEncounter/Direction/MI_PP_MeadowDuel.MI_PP_MeadowDuel"));
     for (auto& Layer:Settings.WeightedBlendables.Array)
     {
         auto* Base=Cast<UMaterialInterface>(Layer.Object);
         if (!Base || Base->GetPathName()!=TEXT("/Game/Art/Meadow/MI_PP_Meadow.MI_PP_Meadow")) continue;
-        MeadowGrade=UMaterialInstanceDynamic::Create(Base,this);
+        if (!Pass) break;
+        MeadowGrade=UMaterialInstanceDynamic::Create(Split ? Base : Pass,this);
         Layer.Object=MeadowGrade;
+        if (InkOnly) Layer.Weight=0.f;
         break;
     }
-    auto* Pass=LoadObject<UMaterialInterface>(nullptr,
-        TEXT("/Game/BossEncounter/Direction/M_PP_DuelInk.M_PP_DuelInk"));
     if (!MeadowGrade || !Pass)
     {
         UE_LOG(LogTemp,Error,TEXT("[BossMeadow] Missing cel lighting pass"));
         return;
     }
-    DuelInk=UMaterialInstanceDynamic::Create(Pass,this);
-    Settings.AddBlendable(DuelInk.Get(),1.f);
-    // Stencils 211..214 correspond to the masks in M_PP_DuelInk.
+    // The fused permutation takes both groups of parameters on one MID.
+    DuelInk=Split ? UMaterialInstanceDynamic::Create(Pass,this) : MeadowGrade.Get();
+    if (Split && !GradeOnly) Settings.AddBlendable(DuelInk.Get(),1.f);
     auto Tag=[](UPrimitiveComponent* Part,int32 Value)
     {
         Part->SetRenderCustomDepth(true);

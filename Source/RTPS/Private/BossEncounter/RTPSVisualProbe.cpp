@@ -15,6 +15,7 @@
 #include "Game/RTPSRuntimeTest.h"
 #include "Grass/RTPSVegetationGridSubsystem.h"
 #include "HAL/IConsoleManager.h"
+#include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialParameterCollectionInstance.h"
@@ -60,11 +61,22 @@ struct FRTPSVisualProbe
             B15_TEST("world",W->WorldType==EWorldType::PIE && D.bReady && Grid && PC.MeadowHUD);
             B15_TEST("passes",D.MeadowGrade && D.DuelInk && D.MeadowLighting);
             const auto& Layers=D.Volume->Settings.WeightedBlendables.Array;
-            auto Has=[&](UMaterialInstanceDynamic* M)
+            int32 ActivePasses=0;
+            for (const auto& Layer:Layers)
             {
-                return Layers.ContainsByPredicate([M](const FWeightedBlendable& L){return L.Object==M && L.Weight>0;});
-            };
-            B15_TEST("blend",Has(D.MeadowGrade) && Has(D.DuelInk) && D.Volume->bEnabled && D.Volume->BlendWeight>0);
+                if (Layer.Weight<=0 || !Layer.Object) continue;
+                if (Layer.Object==D.MeadowGrade) ++ActivePasses;
+                else if (auto* Mat=Cast<UMaterialInterface>(Layer.Object))
+                {
+                    B15_TEST("duplicate_grade",Mat->GetMaterial()!=D.MeadowGrade->GetMaterial() &&
+                        Mat->GetMaterial()->GetName()!=TEXT("M_PP_DuelInk"));
+                }
+            }
+            B15_TEST("SH05_single_pass",ActivePasses==1 && D.Volume->bEnabled && D.Volume->BlendWeight>0 &&
+                D.MeadowGrade==D.DuelInk && D.MeadowGrade->Parent &&
+                D.MeadowGrade->Parent->GetPathName()==TEXT("/Game/BossEncounter/Direction/MI_PP_MeadowDuel.MI_PP_MeadowDuel"));
+            RTPSRuntimeTest::Emit(TEXT("meadow_pass"),{{TEXT("count"),LexToString(ActivePasses)},
+                {TEXT("parent"),D.MeadowGrade->Parent->GetPathName()}});
             const auto* Mode=IConsoleManager::Get().FindConsoleVariable(TEXT("r.CustomDepth"));
             B15_TEST("custom_depth",Mode && Mode->GetInt()==3);
             auto Mask=[](const UPrimitiveComponent* Part,int32 Id)

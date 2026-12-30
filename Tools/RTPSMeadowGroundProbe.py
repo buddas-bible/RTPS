@@ -11,7 +11,6 @@ def build(report):
     soil = u.load_asset('/Game/Materials/Marching_Cube/M_Grass')
     grass = u.load_asset('/Game/Materials/M_Grass3')
     meadow = u.load_asset('/Game/Art/Meadow/M_PP_Meadow')
-    ink = u.load_asset('/Game/BossEncounter/Direction/M_PP_DuelInk')
     get = ml.get_material_property_input_node
     inputs = ml.get_inputs_for_material_expression
     ground = get(soil, u.MaterialProperty.MP_BASE_COLOR)
@@ -49,10 +48,11 @@ def build(report):
     assert str(prop(maps['Wet'], 'parameter_name')) == 'Moisture'
     assert prop(leaf, 'code').split('float h =')[0].strip() in prop(ground, 'code')
     grade_code = prop(get(meadow, u.MaterialProperty.MP_EMISSIVE_COLOR), 'code')
-    ink_code = prop(get(ink, u.MaterialProperty.MP_EMISSIVE_COLOR), 'code')
-    # Both passes grade untagged terrain before the character/stencil branches.
-    grade = grade_code[:grade_code.index('float deltaZ')] + '\nreturn color;'
-    terrain = ink_code[:ink_code.index('float id =')] + '\nreturn terrain;'
+    # Use both stages of the live fused grade, not the old comparison asset.
+    grade = grade_code[:grade_code.index('// SH05 mask')] + '\nreturn color;'
+    terrain = 'float3 src=Frame; float depth=Depth; bool fighter=false;\n'
+    terrain += grade_code[grade_code.index('float z = depth;'):grade_code.index('// SH05 role')]
+    terrain += '\nreturn src;'
     report.update(method='GPU material functions, fixed detail/albedo input and display transfer, untagged PP at 7m',
                   displacement=prop(axis['HeightSample'], 'texture').get_path_name())
     code = """

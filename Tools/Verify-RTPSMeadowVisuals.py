@@ -1,4 +1,4 @@
-"""B15 and SH01-05. Numeric probes only. No scene capture or viewport readback."""
+"""B15 and SH01-06. Numeric probes only. No scene capture or viewport readback."""
 import json
 import re
 import sys
@@ -14,6 +14,7 @@ try:
     import RTPSMeadowLeafProbe as leaf
     import RTPSMeadowGroundProbe as ground
     import RTPSMeadowContourProbe as contour
+    import RTPSMeadowMotionProbe as motion
     from RTPSMeadowLightingProbe import (build_lighting_probe, check_fallback, sample_lighting,
                                          check_lighting, sample_ramp, check_controls)
 finally:
@@ -33,6 +34,8 @@ ramp = report['SH02'] = dict(result='RUNNING', normals=['shadow', 'threshold', '
 blades = report['SH03'] = dict(result='RUNNING')
 soil = report['SH04'] = dict(result='RUNNING')
 duel = report['SH05'] = dict(result='RUNNING')
+stability = report['SH06'] = dict(result='RUNNING')
+poses, dark = [], {}
 control_test = None
 offset = 0
 step = 'load'
@@ -40,6 +43,8 @@ probe = None
 
 
 def stop(error=None):
+    if error and stability['result'] == 'RUNNING':
+        stability.update(result='FAIL', failedStep=step)
     if error and duel['result'] == 'RUNNING':
         duel.update(result='FAIL', failedStep=step)
     if error and soil['result'] == 'RUNNING':
@@ -111,6 +116,8 @@ def tick(_):
                     break
                 offset += len(line)
                 row = json.loads(line.decode('utf-8-sig'))
+                if row['event'] == 'blade_motion':
+                    poses.append(row)
                 if row['event'] == 'meadow_pass':
                     step = 'SH05_binding'
                     assert int(row['count']) == 1 and row['parent'] == duel['parent']
@@ -132,7 +139,7 @@ def tick(_):
                         sample_grass(row['stage'])
                         world = editor.get_game_world()
                         step = 'SH05_contour_' + row['stage']
-                        contour.sample(world, contour_probe, duel, row)
+                        dark[row['stage']] = contour.sample(world, contour_probe, duel, row)
                         if row['stage'] != 'mass_fire':
                             step = 'SH04_palette'
                             ground.palette(world, ground_probe, soil, row, points)
@@ -169,6 +176,10 @@ def tick(_):
                     step = 'SH05_matrix'
                     assert duel['activePasses'] == 1 and [r['stage'] for r in duel['samples']] == list(expected)
                     duel['result'] = 'PASS'
+                    step = 'SH06_coverage'
+                    table = motion.widths(editor.get_game_world(), motion_probe, stability)
+                    step = 'SH06_motion_and_tip'
+                    motion.check_motion(poses, table, dark, stability)
                     step = 'SH02_controls'
                     control_test = finish_controls(editor.get_game_world())
                     return True
@@ -188,6 +199,8 @@ try:
     ground_probe = ground.build(soil)
     step = 'SH05_graph'
     contour_probe = contour.build(duel)
+    step = 'SH06_graph'
+    motion_probe = motion.build()
     step = 'load_map'
     if not levels.load_level('/Game/BossEncounter/Maps/L_BossMeadow'):
         raise RuntimeError('level load')

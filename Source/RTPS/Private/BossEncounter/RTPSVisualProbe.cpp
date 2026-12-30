@@ -120,6 +120,25 @@ struct FRTPSVisualProbe
             return;
         }
         Travel=FMath::Max(Travel,float(FVector::Distance(Start,Tip())));
+        // SH06. Supply the actual projected edge normal to the numeric shader
+        // probe. This is geometry only: no viewport or scene-color readback.
+        if (Age>=20 && Age<=50)
+        {
+            const FVector Guard=B.GetComponentTransform().TransformPosition(FVector(B.Guard,0,0));
+            FVector2D BasePx, TipPx;
+            int32 Width=0,Height=0;
+            PC.GetViewportSize(Width,Height);
+            B15_TEST("SH06_projection",PC.ProjectWorldLocationToScreen(Guard,BasePx,true) &&
+                PC.ProjectWorldLocationToScreen(Tip(),TipPx,true) && TipPx.X>0 && TipPx.X<Width &&
+                TipPx.Y>0 && TipPx.Y<Height && (TipPx-BasePx).Size()>1);
+            B15_TEST("SH06_anticipation",B.Tell && !B.bAttacking && B.IsVisible() &&
+                D.DuelInk->K2_GetScalarParameterValue(TEXT("Windup"))>.99f &&
+                (D.DuelInk->K2_GetScalarParameterValue(TEXT("Flaming"))>.5f)==(Stage==4));
+            RTPSRuntimeTest::Emit(TEXT("blade_motion"),{
+                {TEXT("stage"),VisualStageNames[Stage]},{TEXT("frame"),LexToString(Age)},
+                {TEXT("tipX"),LexToString(TipPx.X)},{TEXT("tipY"),LexToString(TipPx.Y)},
+                {TEXT("guardX"),LexToString(BasePx.X)},{TEXT("guardY"),LexToString(BasePx.Y)}});
+        }
         // SH01. Change only one light at a time. Leave several rendered frames
         // between publishing the MPC and the editor's numerical shader readback.
         const auto* Lighting=W->GetParameterCollectionInstance(D.MeadowLighting);

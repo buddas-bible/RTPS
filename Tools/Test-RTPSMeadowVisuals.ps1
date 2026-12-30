@@ -40,6 +40,7 @@ try {
     $report.SH03=$obs.SH03
     $report.SH04=$obs.SH04
     $report.SH05=$obs.SH05
+    $report.SH06=$obs.SH06
     $report.samples=$obs.samples
     $report.gpu=$obs.gpu
     if ($obs.result -ne 'PASS') { $step=$obs.failedStep; throw ($obs.error|Out-String) }
@@ -57,6 +58,9 @@ try {
     $step='SH05_contours'
     if ($report.SH05.result -ne 'PASS' -or $report.SH05.activePasses -ne 1 -or
         $report.SH05.samples.Count -ne 4) {throw 'Incomplete SH05 contour matrix'}
+    $step='SH06_motion'
+    if ($report.SH06.result -ne 'PASS' -or $report.SH06.angles -ne 91 -or
+        $report.SH06.motion.Count -ne 4 -or $report.SH06.night.Count -ne 2) {throw 'Incomplete SH06 motion matrix'}
     $report.result='PASS'
 } catch {
     $report.result='FAIL'

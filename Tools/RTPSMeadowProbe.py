@@ -101,7 +101,7 @@ def rest_tip(comp, idx, tr):
 
     mx, mz = lerp("Mid Point", 0), lerp("Curve", 1)
     height = param("Grass Height")
-    length = (2*height + math.hypot(mx, mz) + math.hypot(height-mx, mz)) / 3
-    tip = tr.transform_location(u.Vector(height * 100 * abs(tr.scale3d.x) / length, 0, 0))
+    length = (height + 2 * (math.hypot(mx, mz) + math.hypot(height-mx, mz))) / 3
+    tip = tr.transform_location(u.Vector(height * 100 / max(length, 1e-6), 0, 0))
     require(tip.z > tr.translation.z, ("blade height", pos(tip), pos(tr.translation)))
     return tip

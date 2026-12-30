@@ -52,7 +52,29 @@ def build(report):
     bend = sources(grass, guard)['Offset']
     bend_pins = sources(grass, bend)
     wind = bend_pins['Offset']
-    assert bend_pins['BladeT'] == sources(grass, wind)['BladeT']
+    wind_pins = sources(grass, wind)
+    assert bend_pins['BladeT'] == wind_pins['BladeT']
+    # Both curve paths must normalize in mesh space. The instance transform supplies scale.
+    def inputs(node):
+        return ml.get_inputs_for_material_expression(grass, node)
+
+    numerator = wind_pins['LengthNumerator']
+    assert isinstance(numerator, u.MaterialExpressionOneMinus), 'Extra scale in wind length'
+    normalization = inputs(wind_pins['ExistingScaledCurve'])[0]
+    divide, fade = inputs(normalization)
+    assert fade == numerator, 'Wind and visible curve use different length factors'
+    length = inputs(divide)[1]
+    length_code = prop(length, 'code')
+    assert '2.0 * polygon' in length_code
+    nodes = ml.get_material_expressions(grass)
+    paths = [node for node in nodes if isinstance(node, u.MaterialExpressionDivide)
+             and isinstance(inputs(node)[1], u.MaterialExpressionCustom)
+             and prop(inputs(node)[1], 'code') == length_code]
+    factors = [inputs(node)[1] for node in nodes if isinstance(node, u.MaterialExpressionMultiply)
+               and inputs(node)[0] in paths]
+    assert len(paths) == len(factors) == 2 and all(isinstance(f, u.MaterialExpressionOneMinus)
+                                                  for f in factors), 'Check rest and visible blade lengths'
+    report.update(meshSpaceLengthPaths=len(paths))
     assert str(prop(bend_pins['Field'], 'parameter_name')) == 'MeadowBend'
     curve = next(a for a in ml.get_material_expressions(grass) if isinstance(a, u.MaterialExpressionCustom)
                  and prop(a, 'description') == 'Bezier' and 't' in sources(grass, a))

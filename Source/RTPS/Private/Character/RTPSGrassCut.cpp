@@ -105,14 +105,16 @@ struct FGrassShape
 		const FVector Mid(FMath::Lerp(MidMin, MidMax, CustomData(0)), 0.0,
 			FMath::Lerp(CurveMin, CurveMax, CustomData(1)));
 		const FVector Tip(Height, 0.0, 0.0);
-		// Match the material's rest-length normalization for nearby blades.
-		const double RestLength = (2.0 * Tip.Size() + Mid.Size() + FVector::Distance(Mid, Tip)) / 3.0;
-		const double ScaleX = FMath::Abs(Transform.GetScale3D().X);
-        const double LengthScale = CentimetersPerBladeUnit * ScaleX / RestLength;
-        const double RestTipDistance = Height * LengthScale * ScaleX;
-        if (RestTipDistance <= CutHeight) return false;
-		Curve = {Transform.GetLocation(), Transform.TransformPosition(Mid * LengthScale),
-			Transform.TransformPosition(Tip * LengthScale)};
+		// Match M_Grass3's unbent reference pose. The curve is in mesh space.
+		// TransformPosition applies the instance scale once, on each local axis.
+		const double Chord = Tip.Size();
+		const double Polygon = Mid.Size() + FVector::Distance(Mid, Tip);
+		const double RestLength = FMath::Max((Chord + 2.0 * Polygon) / 3.0, 1.e-6);
+		const double Units = CentimetersPerBladeUnit / RestLength;
+		Curve = {Transform.GetLocation(), Transform.TransformPosition(Mid * Units),
+			Transform.TransformPosition(Tip * Units)};
+		const double RestTipDistance = FVector::Distance(Curve.P0, Curve.P2);
+		if (RestTipDistance <= CutHeight) return false;
 		CutT = CutHeight / RestTipDistance;
 		return FMath::IsFinite(CutT);
 	}

@@ -82,11 +82,18 @@ void URTPSMeadowDirector::Light(float Progress,float Gust)
     const auto& B=Keys[I];
     const float T=FMath::SmoothStep(A.P,B.P,Display);
     auto V=[&](float FKeyframe::*Member){return FMath::Lerp(A.*Member,B.*Member,T);};
-    Sun->SetWorldRotation(FRotator(V(&FKeyframe::Pitch),V(&FKeyframe::Yaw),0));
-    Sun->SetIntensity(V(&FKeyframe::Lux));
+    // Hand off direct light at the horizon. Even a nearly dark directional
+    // light schedules a full set of shadow cascades over the meadow.
+    // Sky lighting, exposure and the cel ramp keep blending through twilight.
+    constexpr float HorizonFadeDegrees=4.f;
+    const float SunPitch=V(&FKeyframe::Pitch);
+    const float SunWeight=FMath::SmoothStep(0.f,HorizonFadeDegrees,-SunPitch);
+    const float MoonWeight=FMath::SmoothStep(0.f,HorizonFadeDegrees,SunPitch);
+    Sun->SetWorldRotation(FRotator(SunPitch,V(&FKeyframe::Yaw),0));
+    Sun->SetIntensity(V(&FKeyframe::Lux)*SunWeight);
     Sun->SetTemperature(V(&FKeyframe::Kelvin));
     Moon->SetWorldRotation(FRotator(-V(&FKeyframe::Altitude),V(&FKeyframe::Yaw)-180,0));
-    Moon->SetIntensity(V(&FKeyframe::Lunar));
+    Moon->SetIntensity(V(&FKeyframe::Lunar)*MoonWeight);
     Sky->SetIntensity(V(&FKeyframe::SkyPower));
     Fog->SetFogDensity(V(&FKeyframe::Density));
     Volume->Settings.bOverride_AutoExposureBias=true;
